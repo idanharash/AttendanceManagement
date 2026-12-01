@@ -21,7 +21,7 @@ tests/Attendance.IntegrationTests  real API in memory (WebApplicationFactory), r
 
 ## Rules that must not be broken
 - **No server clock for attendance.** `DateTime.Now/UtcNow`, `DateTimeOffset.Now/UtcNow` and `TimeProvider.System` are banned in Domain and Application (`src/BannedSymbols.AttendanceClock.txt`, error RS0030). Infrastructure and Api may use the clock for logging, metrics, timeouts and similar, never to produce an attendance timestamp.
-- **Tenancy fails closed.** Global Query Filters are the only tenant filter; with no tenant they match nothing. Repository methods take no `tenantId`. A `SaveChanges` interceptor sets and checks `TenantId` on writes. The one explicit filter is in `EmployeeRepository`.
+- **Tenancy fails closed.** Global Query Filters are the only tenant filter; with no tenant they match nothing. Repository methods take no `tenantId`. New entities get `TenantId` passed explicitly (`Shift.Open(tenantId, ...)`); the `SaveChanges` interceptor only enforces it, and `TenantId` is a concurrency token so forged detached entities cannot reach another tenant's row. No raw SQL writes outside migrations and tests. The one explicit filter is in `EmployeeRepository`.
 - **Repositories:** specific, with meaningful methods, never generic, never returning `IQueryable`. Add one only for a concrete use case.
 - **Concurrency:** call the time provider before touching the database; rely on unique indexes, check constraints and `rowversion`; one `SaveChanges` per operation, explicit transactions only when needed.
 - **Idempotency:** look up the request ID before calling the time provider, so a replay works even when both providers are down.

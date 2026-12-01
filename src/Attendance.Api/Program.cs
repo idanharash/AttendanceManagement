@@ -1,4 +1,7 @@
+using Attendance.Api.Tenancy;
+using Attendance.Application.Tenancy;
 using Attendance.Infrastructure;
+using Attendance.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -11,12 +14,20 @@ builder.Host.UseDefaultServiceProvider(o =>
     o.ValidateScopes = true;
 });
 
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<ICurrentTenant, HttpContextCurrentTenant>();
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddHealthChecks();
 
 var app = builder.Build();
 
-// Liveness: the process is up. No dependency checks (readiness is added with the database).
+if (app.Environment.IsDevelopment())
+{
+    // Development only. Other environments apply migrations with a script or bundle (see README).
+    await DevelopmentDatabaseInitializer.InitializeAsync(app.Services);
+}
+
+// Liveness: the process is up. No dependency checks (readiness is added with monitoring).
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
 
-app.Run();
+await app.RunAsync();

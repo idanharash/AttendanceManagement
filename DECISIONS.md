@@ -1,7 +1,7 @@
 # Decisions
 
 Design agreed before implementation; implemented phase by phase. Each section says what was chosen, what else was considered, and why.
-Status: implemented through **Phase 0** (skeleton, configuration, local SQL Server, server-clock guard). Later sections describe agreed design not yet built.
+Status: implemented through **Phase 1** (skeleton, configuration, server-clock guard; domain model, schema, tenant isolation, development seeding). Repositories, login, time providers and endpoints are agreed design not yet built.
 
 ## 1. Architecture
 - **Layered monolith:** Domain, Application, Infrastructure, Api. Domain and Application do not reference EF Core or ASP.NET Identity.
@@ -15,8 +15,11 @@ Status: implemented through **Phase 0** (skeleton, configuration, local SQL Serv
 ## 2. Multi-tenancy
 - Shared database and schema with `TenantId` on tenant-owned rows.
 - **Global Query Filters are the only tenant filter for reads.** They fail closed: with no tenant in context they match nothing. Repository methods take no `tenantId`, so a caller cannot pass the wrong one.
-- **Writes:** a `SaveChanges` interceptor sets `TenantId` on insert and rejects changes to another tenant's rows.
+- **Writes:** the caller passes `TenantId` explicitly (`Shift.Open(tenantId, ...)`); a `SaveChanges` interceptor only enforces it. It rejects any write without a current tenant, an added entity of another tenant, a modified or deleted entity whose original `TenantId` is another tenant, and any change of `TenantId`. This covers loaded, added, attached and `Update`d detached entities alike.
+  - **Forged entities:** a detached entity can claim the current tenant while carrying another tenant's row ID. `TenantId` is therefore a concurrency token: it is in every `UPDATE`/`DELETE` `WHERE` clause, so such a write matches no row and fails with a concurrency exception, even if the attacker knows the row's `RowVersion`.
+  - Bulk `ExecuteUpdate`/`ExecuteDelete` are LINQ queries, so the query filter scopes them to the current tenant. Raw SQL writes bypass both mechanisms and are not used outside migrations and tests.
 - **Exception:** users are not globally filtered, because login happens before a tenant is known. `EmployeeRepository` filters explicitly; tests cover it.
+- **Database backstop:** `Shifts (TenantId, EmployeeId)` is a foreign key to `AspNetUsers (TenantId, Id)`, so a shift can never point at another tenant's employee, whatever the application code does.
 - **Tenant context:** at login, `tenant_id` and `tenant_tz` claims are added; `ICurrentTenant` exposes them. Cross-tenant access returns 404.
 
 ## 3. Authentication
@@ -29,13 +32,23 @@ Status: implemented through **Phase 0** (skeleton, configuration, local SQL Serv
 - **External providers:** TimeAPI.io (primary), TimeZoneDB (fallback; free key kept outside Git). About 2 s timeout and one attempt each. Both fail → 503 and no data change. Both are re-verified (availability, any IANA zone, usage terms) before Phase 3.
   - *Rejected:* WorldTimeAPI (poor availability record); Google Time Zone API (returns an offset for a given time, not the current time).
   - *Rejected:* fetching the time once and adding elapsed time from a local monotonic counter. It saves calls but bends the "no server clock" rule.
+- **Provider structure (Phase 3):** one adapter per external provider, a common adapter interface, and a separate fallback component.
+  - `IExternalTimeProvider` (Application): the only interface use cases see. It returns a `TimeReading` (UTC instant + source) for a time zone, or fails with a "time unavailable" error that becomes 503.
+  - `ITimeProviderAdapter` (Infrastructure): implemented by `TimeApiIoAdapter` and `TimeZoneDbAdapter`. Each adapter owns its typed `HttpClient`, its settings, its request format and its response validation (requested zone, parseable time, offset), and maps the response to a `TimeReading`.
+  - `FallbackTimeProvider` (Infrastructure) implements `IExternalTimeProvider`. It tries the adapters in the configured order, applies the per-attempt timeout, logs and counts each failure, and returns the first valid reading. It contains no provider-specific code.
+  - *Why:* adding, replacing or reordering a provider changes one adapter and configuration, not the fallback logic; each adapter and the fallback rules are tested separately.
 - **Time zones:** each tenant has an IANA `TimeZoneId` (the first customer: `Europe/Zurich`, seeded, not hardcoded). The provider is called with the tenant's zone; the response is checked against the requested zone and converted to UTC. All timestamps are stored in UTC; local time is calculated for display, including overnight shifts and DST.
 
 ## 5. Attendance, idempotency and concurrency
 - One row per shift. At most one `Open` shift per employee: filtered unique index on `Status = Open`.
 - **Clock-in while a shift is open** always needs confirmation (no duration rule; the assignment defines none). The client confirms with `closeOpenShiftId`; the old shift becomes `Incomplete` with no invented clock-out time and the new one opens, in one `SaveChanges`. If the ID no longer matches the open shift, a new 409 `ConfirmationRequired` is returned.
 - **Clock-out** is always allowed, whatever the shift's length.
-- **Idempotency:** client-generated `ClockInRequestId` and `ClockOutRequestId`, unique per tenant, employee and operation (filtered unique indexes). The request ID is checked **before** calling the time provider, so a replay succeeds even when both providers are down. A key reused for the other operation returns 422.
+- **Schema rules** (all enforced by SQL Server, tested with raw SQL that bypasses the domain):
+  - `Status` must be `Open`, `Closed` or `Incomplete`. The column uses a binary (case-sensitive) collation; with the default case-insensitive collation, `'open'` passed both the check constraint and the open-shift index filter.
+  - `Closed` has every clock-out field; `Open` and `Incomplete` have none, so no clock-out time can be invented.
+  - `ClockOutUtc >= ClockInUtc`.
+  - Timestamps are `datetime2(7)` in UTC; a value converter refuses non-UTC values and reads values back as UTC.
+- **Idempotency:** client-generated `ClockInRequestId` (required) and `ClockOutRequestId` (set only on clock-out), each unique per tenant, employee and operation. The request ID is checked **before** calling the time provider, so a replay succeeds even when both providers are down. A key reused for the other operation returns 422.
 - **Concurrency:** constraints and `rowversion`, not locks. The time provider is called before the database, so no locks are held during HTTP calls. A single `SaveChanges` is the transaction; explicit transactions only where one operation needs more.
 - **Provider clock skew:** check constraint `ClockOutUtc >= ClockInUtc`; violation returns a retryable error. `ClockInSource` and `ClockOutSource` record which provider supplied each timestamp.
 
@@ -50,7 +63,15 @@ Status: implemented through **Phase 0** (skeleton, configuration, local SQL Serv
 | Both time providers down | 503, nothing written; replays of completed requests still succeed |
 | Providers disagree by a few seconds | Check constraint + retryable error; time source stored per timestamp |
 | Overnight shift, DST change during a shift | UTC storage; local display via the tenant's IANA zone |
-| Request without a tenant in context | Query filters match nothing |
+| Request without a tenant in context | Query filters match nothing; writes are rejected |
+| Detached or forged entity of another tenant attached/updated | Interceptor rejects it, or the `TenantId` concurrency token makes the write match no row |
+| Status written in another letter case (`'open'`) | Binary collation; the check constraint rejects it |
+
+## 6a. Database setup and seeding
+- One EF Core migration history in Infrastructure; `dotnet-ef` is a local tool (`dotnet tool restore`).
+- **Development:** the API applies migrations and seeds two demo tenants at startup (`Zurich Demo AG` / `Europe/Zurich`, `New York Demo Inc` / `America/New_York`, to exercise a second zone and other DST dates). Seeding is idempotent.
+- **Other environments:** migrations are never applied at startup; they are applied with an idempotent SQL script or a migration bundle as a deployment step.
+  - *Why:* several instances starting at once would race on migrations, and the app's database user should not need schema rights.
 
 ## 7. What we chose not to do
 Payroll, vacations, manual attendance corrections, tenant self-service management, public registration, a maximum shift duration, microservices/CQRS/MediatR.

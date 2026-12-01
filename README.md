@@ -2,7 +2,7 @@
 
 A multi-tenant clock-in / clock-out system. Companies manage their own employees; every attendance timestamp comes from an external time API in the company's time zone.
 
-> Status: Phase 0 (solution skeleton, configuration, local SQL Server). Features are added phase by phase; see [docs/ai-workflow](docs/ai-workflow/).
+> Status: Phase 1 (domain model, database schema, tenant isolation). Features are added phase by phase; see [docs/ai-workflow](docs/ai-workflow/).
 
 ## Prerequisites
 - .NET SDK 10.0.100 or later
@@ -27,11 +27,27 @@ A multi-tenant clock-in / clock-out system. Companies manage their own employees
    ```powershell
    dotnet run --project src/Attendance.Api
    ```
+   In Development the API creates the database, applies migrations and seeds two demo tenants on startup.
    `GET http://localhost:5288/health/live` returns `Healthy`.
 
 If a required setting is missing, the API stops at startup with a message naming the setting.
 
+## Database migrations
+`dotnet-ef` is a local tool:
+```powershell
+dotnet tool restore
+```
+Add a migration after changing the model:
+```powershell
+dotnet ef migrations add <Name> --project src/Attendance.Infrastructure --output-dir Persistence/Migrations
+```
+Outside Development, migrations are not applied at startup. Generate an idempotent script and run it as a deployment step:
+```powershell
+dotnet ef migrations script --idempotent --project src/Attendance.Infrastructure --output migrations.sql
+```
+
 ## Tests
+Docker Desktop must be running: integration tests start their own SQL Server container (Testcontainers).
 ```powershell
 dotnet test
 ```

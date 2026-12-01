@@ -53,6 +53,7 @@ All architecture decisions are now agreed. The only remaining check is to verify
 
 ## External time providers
 - Primary: **TimeAPI.io**. Fallback: **TimeZoneDB**.
+- Structure (decided during Phase 1 planning, implemented in Phase 3): one adapter per provider (`TimeApiIoAdapter`, `TimeZoneDbAdapter`) behind a common `ITimeProviderAdapter` interface in Infrastructure, and a separate `FallbackTimeProvider` that implements the Application-facing `IExternalTimeProvider`. Adapters own HTTP, settings and response validation; the fallback component owns ordering, timeouts and failure logging, with no provider-specific code.
 - Each call has about a 2-second timeout and one attempt, then the next provider is tried. If both fail, the API returns 503 and changes nothing.
 - The server and browser clocks are never used for attendance timestamps.
 - The TimeZoneDB key is kept outside Git: user-secrets in development, an environment variable or secret store elsewhere. It is never logged.
