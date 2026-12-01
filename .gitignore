@@ -1,0 +1,32 @@
+# .NET build output
+bin/
+obj/
+*.user
+*.suo
+TestResults/
+*.trx
+*.coverage
+
+# IDEs
+.vs/
+.vscode/
+.idea/
+
+# Node / frontend
+node_modules/
+dist/
+
+# Secrets and local environment (never commit)
+.env
+*.pfx
+appsettings.*.local.json
+
+# Claude Code local settings (machine-specific)
+.claude/settings.local.json
+
+# Original assignment document: kept locally, not committed
+/*.docx
+
+# OS files
+Thumbs.db
+.DS_Store

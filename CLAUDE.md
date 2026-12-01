@@ -1,0 +1,44 @@
+# CLAUDE.md
+
+Multi-tenant attendance (clock in / clock out) system, built as a home assignment and treated as a production product.
+Every Clock In / Clock Out timestamp must come from an external time API, never from the server or browser clock.
+
+Design source of truth: [DECISIONS.md](DECISIONS.md). Working notes: [docs/ai-workflow/](docs/ai-workflow/).
+
+## Stack
+.NET 10 (ASP.NET Core, EF Core), SQL Server, React. xUnit v3 on Microsoft.Testing.Platform, Testcontainers, k6.
+
+## Layout and dependency direction
+```
+src/Attendance.Domain          entities and rules; no dependencies
+src/Attendance.Application     use cases, repository interfaces, read models  -> Domain
+src/Attendance.Infrastructure  EF Core, Identity (AppUser), repositories, time providers  -> Application, Domain
+src/Attendance.Api             HTTP endpoints, composition root  -> Application, Infrastructure
+tests/Attendance.IntegrationTests  real API in memory (WebApplicationFactory), real SQL Server (Testcontainers)
+```
+- Domain and Application never reference EF Core, SqlClient or ASP.NET Identity.
+- `Program.cs` is the only composition root. Settings are strongly typed and validated at startup; a missing setting must stop the app with a message that names the setting and never prints its value.
+
+## Rules that must not be broken
+- **No server clock for attendance.** `DateTime.Now/UtcNow`, `DateTimeOffset.Now/UtcNow` and `TimeProvider.System` are banned in Domain and Application (`src/BannedSymbols.AttendanceClock.txt`, error RS0030). Infrastructure and Api may use the clock for logging, metrics, timeouts and similar, never to produce an attendance timestamp.
+- **Tenancy fails closed.** Global Query Filters are the only tenant filter; with no tenant they match nothing. Repository methods take no `tenantId`. A `SaveChanges` interceptor sets and checks `TenantId` on writes. The one explicit filter is in `EmployeeRepository`.
+- **Repositories:** specific, with meaningful methods, never generic, never returning `IQueryable`. Add one only for a concrete use case.
+- **Concurrency:** call the time provider before touching the database; rely on unique indexes, check constraints and `rowversion`; one `SaveChanges` per operation, explicit transactions only when needed.
+- **Idempotency:** look up the request ID before calling the time provider, so a replay works even when both providers are down.
+- No business rules that the assignment does not define (for example, no maximum shift duration).
+- Never commit secrets: `.env`, user-secrets and the TimeZoneDB key stay outside Git.
+
+## Commands
+```powershell
+docker compose up -d                 # local SQL Server (needs .env, see .env.example)
+dotnet build                         # warnings are errors
+dotnet test                          # all tests
+dotnet run --project src/Attendance.Api
+```
+
+## Working agreement
+- Work in phases. Present the phase plan and wait for approval before implementing.
+- After implementing: build, run the tests, check the result end to end, and report. **Never commit without explicit approval.** One commit per approved phase.
+- Keep `README.md`, `DECISIONS.md` and `docs/ai-workflow/phases/phase-N.md` current in the same phase as the change.
+- Record in the phase notes where Claude was corrected, by the user or by a failing check.
+- Do not reopen agreed decisions unless there is a concrete technical problem; then say what it is.

@@ -1,0 +1,6 @@
+P:System.DateTime.Now;Attendance timestamps must come from IExternalTimeProvider, never from the server clock
+P:System.DateTime.UtcNow;Attendance timestamps must come from IExternalTimeProvider, never from the server clock
+P:System.DateTime.Today;Attendance timestamps must come from IExternalTimeProvider, never from the server clock
+P:System.DateTimeOffset.Now;Attendance timestamps must come from IExternalTimeProvider, never from the server clock
+P:System.DateTimeOffset.UtcNow;Attendance timestamps must come from IExternalTimeProvider, never from the server clock
+P:System.TimeProvider.System;Attendance timestamps must come from IExternalTimeProvider, never from the server clock

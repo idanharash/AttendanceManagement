@@ -1,0 +1,13 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Attendance.Domain\Attendance.Domain.csproj" />
+  </ItemGroup>
+
+  <!-- Attendance timestamps must come from the external time provider: server-clock APIs are banned here. -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="..\BannedSymbols.AttendanceClock.txt" />
+  </ItemGroup>
+
+</Project>
