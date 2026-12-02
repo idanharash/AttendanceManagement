@@ -1,4 +1,6 @@
+using Attendance.Api.Auth;
 using Attendance.Api.Tenancy;
+using Attendance.Application;
 using Attendance.Application.Tenancy;
 using Attendance.Infrastructure;
 using Attendance.Infrastructure.Persistence;
@@ -16,7 +18,16 @@ builder.Host.UseDefaultServiceProvider(o =>
 
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentTenant, HttpContextCurrentTenant>();
+builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddCookieAuthentication(builder.Configuration);
+
+builder.Services.AddControllers(o =>
+{
+    // CSRF: every POST/PUT/PATCH/DELETE must carry the antiforgery token in the X-XSRF-TOKEN header.
+    o.Filters.Add<ValidateCsrfTokenFilter>();
+});
+builder.Services.AddProblemDetails();
 builder.Services.AddHealthChecks();
 
 var app = builder.Build();
@@ -27,7 +38,15 @@ if (app.Environment.IsDevelopment())
     await DevelopmentDatabaseInitializer.InitializeAsync(app.Services);
 }
 
+// Unhandled exceptions become a 500 problem response; details are not exposed outside Development.
+app.UseExceptionHandler();
+app.UseStatusCodePages();
+
+app.UseAuthentication();
+app.UseAuthorization();
+
 // Liveness: the process is up. No dependency checks (readiness is added with monitoring).
-app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
+app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
+app.MapControllers();
 
 await app.RunAsync();

@@ -1,7 +1,7 @@
 # Decisions
 
 Design agreed before implementation; implemented phase by phase. Each section says what was chosen, what else was considered, and why.
-Status: implemented through **Phase 1** (skeleton, configuration, server-clock guard; domain model, schema, tenant isolation, development seeding). Repositories, login, time providers and endpoints are agreed design not yet built.
+Status: implemented through **Phase 2** (skeleton, configuration, server-clock guard; domain model, schema, tenant isolation, seeding; login, sessions, CSRF, employee management). Time providers, attendance and the UI are agreed design not yet built.
 
 ## 1. Architecture
 - **Layered monolith:** Domain, Application, Infrastructure, Api. Domain and Application do not reference EF Core or ASP.NET Identity.
@@ -10,6 +10,8 @@ Status: implemented through **Phase 1** (skeleton, configuration, server-clock g
   - *Alternative considered:* using `DbContext` directly behind a small interface. Rejected to keep queries, joins and persistence in one place and keep EF out of the Application layer.
   - *Rejected:* a generic repository. It would expose EF-shaped operations without meaning.
   - A repository is added only for a concrete use case. `ITenantRepository` was dropped: its only use was reading the tenant's time zone, now carried as a claim.
+- **HTTP API: controllers** (`[ApiController]`), at the user's request, rather than minimal APIs: attribute routing, automatic 400 for invalid input, and global filters (CSRF) in one familiar model.
+- **Expected failures are results, not exceptions.** Application services return `Result`/`Result<T>` with a typed `Error` (Validation → 400, NotFound → 404, Conflict → 409); controllers map them to RFC 9457 problem responses. Exceptions are reserved for bugs and end as a logged 500 without details.
 - **One composition root** in `Program.cs`. Service registrations are validated when the host is built; settings are typed and validated at startup. A missing setting stops the app with a message naming the setting, never its value.
 
 ## 2. Multi-tenancy
@@ -20,12 +22,21 @@ Status: implemented through **Phase 1** (skeleton, configuration, server-clock g
   - Bulk `ExecuteUpdate`/`ExecuteDelete` are LINQ queries, so the query filter scopes them to the current tenant. Raw SQL writes bypass both mechanisms and are not used outside migrations and tests.
 - **Exception:** users are not globally filtered, because login happens before a tenant is known. `EmployeeRepository` filters explicitly; tests cover it.
 - **Database backstop:** `Shifts (TenantId, EmployeeId)` is a foreign key to `AspNetUsers (TenantId, Id)`, so a shift can never point at another tenant's employee, whatever the application code does.
-- **Tenant context:** at login, `tenant_id` and `tenant_tz` claims are added; `ICurrentTenant` exposes them. Cross-tenant access returns 404.
+- **Tenant context:** at login, `tenant_id` and `tenant_tz` claims (plus tenant name and full name) are added by `TenantClaimsPrincipalFactory`; `ICurrentTenant` exposes them. Cross-tenant access returns 404, indistinguishable from a missing record.
 
 ## 3. Authentication
-- ASP.NET Core Identity, roles `Employee` and `CompanyAdmin`, no public registration. `AppUser` lives in Infrastructure.
-- Cookie authentication (`HttpOnly`, `Secure`, `SameSite=Strict`), same origin as the React app, plus antiforgery tokens on state-changing requests. The API returns 401/403, never redirects.
+- ASP.NET Core Identity (`AddIdentityCore`: only what is used, no UI), roles `Employee` and `CompanyAdmin` seeded by migration, no public registration. `AppUser` lives in Infrastructure.
+- **Cookie session:** `HttpOnly`, `Secure` (always), `SameSite=Strict`, 8-hour sliding lifetime (`Session:Lifetime`). The API returns 401/403, never redirects. Local development therefore runs on HTTPS.
   - *Alternative considered:* bearer tokens. Cookies avoid storing tokens in browser JavaScript and are simpler for a same-origin SPA.
+- **Deny by default:** a fallback authorization policy requires a signed-in user on every endpoint; only `csrf`, `login` and `/health/live` are anonymous. Employee management requires `CompanyAdmin`.
+- **CSRF:** a global MVC filter validates the antiforgery token (header `X-XSRF-TOKEN`) on every POST/PUT/PATCH/DELETE, including login (login CSRF). `GET /api/auth/csrf` issues the token in a readable `XSRF-TOKEN` cookie; the client fetches a new one after login and logout, because tokens are bound to the user. MVC's built-in `AutoValidateAntiforgeryToken` needs the view services, so a small filter of our own is used.
+- **Login failures look the same:** unknown email, wrong password, deactivated or locked account all return the same 401, so the API does not reveal which accounts exist.
+- **Lockout:** 5 failed attempts lock an account for 15 minutes (`Identity:Lockout`). Password policy: at least 10 characters with upper case, lower case and a digit (`Identity:Password`). Unique email across tenants and lockout for new users are set in code, not configuration, because they are integrity guarantees.
+- **Deactivation ends sessions:** deactivating a user changes their security stamp; sessions are revalidated every `Session:SecurityStampValidationInterval` (1 minute), so a deactivated user is signed out within that time and cannot log in again. Revalidation also rebuilds the claims, so a changed tenant time zone reaches existing sessions.
+- **Employee management:** a company admin lists, views, creates and deactivates the users of their own company. Admins cannot deactivate themselves (409).
+  - **Atomic creation:** the user row and the Employee role row are written by **one** `SaveChanges`, which is one database transaction. Identity is told not to save on its own (`AutoSaveChanges = false`) while it validates and hashes; the role row is staged through the user store.
+    - *Rejected (found by a test):* an explicit transaction around Identity's two saves. Under concurrent creation of the same email, Identity re-reads the email and user-name indexes between its two saves while holding the first insert's locks; SQL Server picked deadlock victims (error 1205) and requests failed with 500 after seconds of lock waits.
+  - **Duplicate email:** Identity's validator catches the usual case; two concurrent requests can both pass it, so the database's unique email and user-name indexes are the real guard. The resulting SQL error 2601 is translated to 409. The 409 also reveals to an admin that the email exists in another company; that is accepted, since email must be globally unique for login.
 
 ## 4. Time
 - **No server or browser clock for attendance.** Enforced at compile time: server-clock APIs are banned in Domain and Application (Roslyn BannedApiAnalyzers, error RS0030). Infrastructure and Api may still use the clock for logging, metrics and timeouts.
@@ -66,19 +77,26 @@ Status: implemented through **Phase 1** (skeleton, configuration, server-clock g
 | Request without a tenant in context | Query filters match nothing; writes are rejected |
 | Detached or forged entity of another tenant attached/updated | Interceptor rejects it, or the `TenantId` concurrency token makes the write match no row |
 | Status written in another letter case (`'open'`) | Binary collation; the check constraint rejects it |
+| Two admins create the same email at once | One succeeds; the unique index rejects the other, returned as 409 |
+| Role assignment fails after the user row is written | Same transaction: the user row is rolled back |
+| Admin deactivates an employee who is signed in | Session rejected at the next revalidation (within 1 minute) |
+| Admin tries to deactivate themselves | 409 |
 
 ## 6a. Database setup and seeding
 - One EF Core migration history in Infrastructure; `dotnet-ef` is a local tool (`dotnet tool restore`).
-- **Development:** the API applies migrations and seeds two demo tenants at startup (`Zurich Demo AG` / `Europe/Zurich`, `New York Demo Inc` / `America/New_York`, to exercise a second zone and other DST dates). Seeding is idempotent.
+- **Roles** are seeded by a migration, so they exist in every environment.
+- **Development:** the API applies migrations and seeds two demo tenants at startup (`Zurich Demo AG` / `Europe/Zurich`, `New York Demo Inc` / `America/New_York`, to exercise a second zone and other DST dates), each with one admin and one employee. Seeding is idempotent.
+  - The demo password is in `appsettings.Development.json`. It is committed on purpose so a reviewer can log in right after cloning; it is not a real credential and the accounts exist only in a local Development database.
 - **Other environments:** migrations are never applied at startup; they are applied with an idempotent SQL script or a migration bundle as a deployment step.
   - *Why:* several instances starting at once would race on migrations, and the app's database user should not need schema rights.
 
 ## 7. What we chose not to do
-Payroll, vacations, manual attendance corrections, tenant self-service management, public registration, a maximum shift duration, microservices/CQRS/MediatR.
+Payroll, vacations, manual attendance corrections, tenant self-service management, public registration, a maximum shift duration, microservices/CQRS/MediatR. For accounts: creating admins, reactivation, password change and reset (no email infrastructure).
 
 ## 8. Known limitations
 - A late clock-out can record a very long shift (for example 30 hours). There is no correction feature; payroll review must handle it.
-- A change to a tenant's time zone applies to its users only after they log in again (no feature changes it today).
+- A change to a tenant's time zone reaches existing sessions at the next session revalidation (within 1 minute). No feature changes it today.
+- Account lockout lets someone who knows an email lock that user out for 15 minutes. Per-IP rate limiting on login belongs in production hardening.
 - TimeZoneDB's free tier is for non-commercial use and limited to 1 request/second; production needs a paid plan or another fallback.
 
 ## 9. Production readiness

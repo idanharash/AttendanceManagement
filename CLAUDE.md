@@ -13,7 +13,7 @@ Design source of truth: [DECISIONS.md](DECISIONS.md). Working notes: [docs/ai-wo
 src/Attendance.Domain          entities and rules; no dependencies
 src/Attendance.Application     use cases, repository interfaces, read models  -> Domain
 src/Attendance.Infrastructure  EF Core, Identity (AppUser), repositories, time providers  -> Application, Domain
-src/Attendance.Api             HTTP endpoints, composition root  -> Application, Infrastructure
+src/Attendance.Api             controllers, auth/CSRF setup, composition root  -> Application, Infrastructure
 tests/Attendance.IntegrationTests  real API in memory (WebApplicationFactory), real SQL Server (Testcontainers)
 ```
 - Domain and Application never reference EF Core, SqlClient or ASP.NET Identity.
@@ -23,6 +23,8 @@ tests/Attendance.IntegrationTests  real API in memory (WebApplicationFactory), r
 - **No server clock for attendance.** `DateTime.Now/UtcNow`, `DateTimeOffset.Now/UtcNow` and `TimeProvider.System` are banned in Domain and Application (`src/BannedSymbols.AttendanceClock.txt`, error RS0030). Infrastructure and Api may use the clock for logging, metrics, timeouts and similar, never to produce an attendance timestamp.
 - **Tenancy fails closed.** Global Query Filters are the only tenant filter; with no tenant they match nothing. Repository methods take no `tenantId`. New entities get `TenantId` passed explicitly (`Shift.Open(tenantId, ...)`); the `SaveChanges` interceptor only enforces it, and `TenantId` is a concurrency token so forged detached entities cannot reach another tenant's row. No raw SQL writes outside migrations and tests. The one explicit filter is in `EmployeeRepository`.
 - **Repositories:** specific, with meaningful methods, never generic, never returning `IQueryable`. Add one only for a concrete use case.
+- **API:** controllers deriving from `ApiControllerBase`. Expected failures are `Result`/`Error` from the Application layer, mapped to problem responses; exceptions only for bugs. Every endpoint requires a session unless `[AllowAnonymous]`; every unsafe method is CSRF-checked by the global `ValidateCsrfTokenFilter`.
+- **Identity writes** that must be atomic use one `SaveChanges` (Identity's `AutoSaveChanges = false`), not an explicit transaction around Identity's own saves: that deadlocked under concurrency.
 - **Concurrency:** call the time provider before touching the database; rely on unique indexes, check constraints and `rowversion`; one `SaveChanges` per operation, explicit transactions only when needed.
 - **Idempotency:** look up the request ID before calling the time provider, so a replay works even when both providers are down.
 - No business rules that the assignment does not define (for example, no maximum shift duration).
@@ -33,7 +35,7 @@ tests/Attendance.IntegrationTests  real API in memory (WebApplicationFactory), r
 docker compose up -d                 # local SQL Server (needs .env, see .env.example)
 dotnet build                         # warnings are errors
 dotnet test                          # all tests
-dotnet run --project src/Attendance.Api
+dotnet run --project src/Attendance.Api --launch-profile https   # Secure cookies need HTTPS
 ```
 
 ## Working agreement

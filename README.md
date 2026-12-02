@@ -2,7 +2,7 @@
 
 A multi-tenant clock-in / clock-out system. Companies manage their own employees; every attendance timestamp comes from an external time API in the company's time zone.
 
-> Status: Phase 1 (domain model, database schema, tenant isolation). Features are added phase by phase; see [docs/ai-workflow](docs/ai-workflow/).
+> Status: Phase 2 (login, tenant context, employee management). Features are added phase by phase; see [docs/ai-workflow](docs/ai-workflow/).
 
 ## Prerequisites
 - .NET SDK 10.0.100 or later
@@ -23,14 +23,41 @@ A multi-tenant clock-in / clock-out system. Companies manage their own employees
    ```powershell
    dotnet user-secrets set "ConnectionStrings:Attendance" "Server=localhost,14333;Database=Attendance;User Id=sa;Password=<your-password>;TrustServerCertificate=True" --project src/Attendance.Api
    ```
-4. Run the API:
+4. Trust the .NET development certificate once (the session cookie is `Secure`, so the API runs on HTTPS):
    ```powershell
-   dotnet run --project src/Attendance.Api
+   dotnet dev-certs https --trust
    ```
-   In Development the API creates the database, applies migrations and seeds two demo tenants on startup.
-   `GET http://localhost:5288/health/live` returns `Healthy`.
+5. Run the API:
+   ```powershell
+   dotnet run --project src/Attendance.Api --launch-profile https
+   ```
+   In Development the API creates the database, applies migrations and seeds the demo tenants and users on startup.
+   `GET https://localhost:7093/health/live` returns `Healthy`.
 
 If a required setting is missing, the API stops at startup with a message naming the setting.
+
+### Demo accounts (Development only)
+The password for all four is `DevelopmentSeed:DemoPassword` in `src/Attendance.Api/appsettings.Development.json`.
+
+| Company (time zone) | Admin | Employee |
+|---|---|---|
+| Zurich Demo AG (`Europe/Zurich`) | `admin@zurich.example.com` | `employee@zurich.example.com` |
+| New York Demo Inc (`America/New_York`) | `admin@newyork.example.com` | `employee@newyork.example.com` |
+
+## API
+All endpoints are under `/api` and need a session, except `GET /api/auth/csrf`, `POST /api/auth/login` and `/health/live`.
+Every POST must send the CSRF token: call `GET /api/auth/csrf` and send the `XSRF-TOKEN` cookie's value in the `X-XSRF-TOKEN` header. Fetch a new token after login and logout. Errors are RFC 9457 problem responses.
+
+| Endpoint | Role | Purpose |
+|---|---|---|
+| `GET /api/auth/csrf` | anyone | Issue a CSRF token |
+| `POST /api/auth/login` | anyone | `{ "email", "password" }` → session cookie |
+| `POST /api/auth/logout` | signed in | End the session |
+| `GET /api/auth/me` | signed in | Current user, company and time zone |
+| `GET /api/employees` | CompanyAdmin | Users of the admin's company |
+| `GET /api/employees/{id}` | CompanyAdmin | One user (404 for other companies) |
+| `POST /api/employees` | CompanyAdmin | `{ "email", "fullName", "password" }` → new Employee |
+| `POST /api/employees/{id}/deactivate` | CompanyAdmin | Deactivate; ends the user's sessions |
 
 ## Database migrations
 `dotnet-ef` is a local tool:

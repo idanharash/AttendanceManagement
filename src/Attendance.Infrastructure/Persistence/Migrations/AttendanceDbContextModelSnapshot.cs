@@ -228,6 +228,22 @@ namespace Attendance.Infrastructure.Persistence.Migrations
                         .HasFilter("[NormalizedName] IS NOT NULL");
 
                     b.ToTable("AspNetRoles", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("6a1d4f0e-2b7c-4c3e-8f51-000000000001"),
+                            ConcurrencyStamp = "6a1d4f0e-2b7c-4c3e-8f51-000000000001",
+                            Name = "Employee",
+                            NormalizedName = "EMPLOYEE"
+                        },
+                        new
+                        {
+                            Id = new Guid("6a1d4f0e-2b7c-4c3e-8f51-000000000002"),
+                            ConcurrencyStamp = "6a1d4f0e-2b7c-4c3e-8f51-000000000002",
+                            Name = "CompanyAdmin",
+                            NormalizedName = "COMPANYADMIN"
+                        });
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
