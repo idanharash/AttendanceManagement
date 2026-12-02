@@ -1,6 +1,8 @@
 using Attendance.Application.Employees;
+using Attendance.Application.Time;
 using Attendance.Infrastructure.Identity;
 using Attendance.Infrastructure.Persistence;
+using Attendance.Infrastructure.Time;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -32,7 +34,37 @@ public static class DependencyInjection
         services.AddScoped<IEmployeeRepository, EmployeeRepository>();
         services.AddScoped<IUserAccountService, UserAccountService>();
 
+        AddTimeProviders(services, configuration);
+
         return services;
+    }
+
+    private static void AddTimeProviders(IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddOptions<TimeProvidersOptions>()
+            .Bind(configuration.GetSection(TimeProvidersOptions.Section))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<TimeProvidersOptions>, TimeProvidersOptionsValidator>();
+
+        services.AddMetrics();
+        services.AddSingleton<TimeProviderMetrics>();
+        AddProviderAdapter<IpGeolocationAdapter>(services, o => o.IpGeolocation);
+        AddProviderAdapter<TimeZoneDbAdapter>(services, o => o.TimeZoneDb);
+        services.AddScoped<IExternalTimeProvider, FallbackTimeProvider>();
+    }
+
+    private static void AddProviderAdapter<TAdapter>(IServiceCollection services, Func<TimeProvidersOptions, TimeProviderApiOptions> api)
+        where TAdapter : class, ITimeProviderAdapter
+    {
+        services.AddHttpClient<TAdapter>((sp, client) =>
+            {
+                client.BaseAddress = api(sp.GetRequiredService<IOptions<TimeProvidersOptions>>().Value).BaseUrl;
+                client.Timeout = Timeout.InfiniteTimeSpan; // FallbackTimeProvider's per-attempt timeout is the only one
+                client.MaxResponseContentBufferSize = 64 * 1024; // a time response is well under 2 KB
+            })
+            // The request URL carries the API key in its query string: no automatic request/response logging.
+            .RemoveAllLoggers();
+        services.AddTransient<ITimeProviderAdapter>(sp => sp.GetRequiredService<TAdapter>());
     }
 
     private static void AddIdentity(IServiceCollection services, IConfiguration configuration)

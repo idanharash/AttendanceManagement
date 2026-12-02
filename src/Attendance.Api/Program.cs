@@ -1,4 +1,5 @@
 using Attendance.Api.Auth;
+using Attendance.Api.Configuration;
 using Attendance.Api.Tenancy;
 using Attendance.Application;
 using Attendance.Application.Tenancy;
@@ -7,6 +8,7 @@ using Attendance.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Configuration.AddProviderSettingsFiles(builder.Environment);
 
 // Composition root: every service is registered here or through the layers' Add* methods.
 // Registrations and scopes are validated when the host is built, in every environment.

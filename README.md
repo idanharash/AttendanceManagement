@@ -2,7 +2,7 @@
 
 A multi-tenant clock-in / clock-out system. Companies manage their own employees; every attendance timestamp comes from an external time API in the company's time zone.
 
-> Status: Phase 2 (login, tenant context, employee management). Features are added phase by phase; see [docs/ai-workflow](docs/ai-workflow/).
+> Status: Phase 3 (external time providers; clock in and out follow in Phase 4). Features are added phase by phase; see [docs/ai-workflow](docs/ai-workflow/).
 
 ## Prerequisites
 - .NET SDK 10.0.100 or later
@@ -23,11 +23,17 @@ A multi-tenant clock-in / clock-out system. Companies manage their own employees
    ```powershell
    dotnet user-secrets set "ConnectionStrings:Attendance" "Server=localhost,14333;Database=Attendance;User Id=sa;Password=<your-password>;TrustServerCertificate=True" --project src/Attendance.Api
    ```
-4. Trust the .NET development certificate once (the session cookie is `Secure`, so the API runs on HTTPS):
+4. Create free accounts at [ipgeolocation.io](https://ipgeolocation.io/) and [TimeZoneDB](https://timezonedb.com/register), then store both API keys in user-secrets (never committed):
+   ```powershell
+   dotnet user-secrets set "TimeProviders:IpGeolocation:ApiKey" "<ipgeolocation-key>" --project src/Attendance.Api
+   dotnet user-secrets set "TimeProviders:TimeZoneDb:ApiKey" "<timezonedb-key>" --project src/Attendance.Api
+   ```
+   To run with one provider only, set `TimeProviders:FallbackEnabled` to `false` (the fallback then needs no key).
+5. Trust the .NET development certificate once (the session cookie is `Secure`, so the API runs on HTTPS):
    ```powershell
    dotnet dev-certs https --trust
    ```
-5. Run the API:
+6. Run the API:
    ```powershell
    dotnet run --project src/Attendance.Api --launch-profile https
    ```
@@ -77,6 +83,10 @@ dotnet ef migrations script --idempotent --project src/Attendance.Infrastructure
 Docker Desktop must be running: integration tests start their own SQL Server container (Testcontainers).
 ```powershell
 dotnet test
+```
+An opt-in smoke test calls both real time providers with the keys from user-secrets (about 5 requests each):
+```powershell
+$env:ATTENDANCE_LIVE_TIME_PROVIDERS = "1"; dotnet test --project tests/Attendance.IntegrationTests -- --filter-class "*LiveTimeProviderTests"
 ```
 
 ## Documentation

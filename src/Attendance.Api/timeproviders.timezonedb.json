@@ -1,0 +1,8 @@
+{
+  "TimeProviders": {
+    "TimeZoneDb": {
+      "BaseUrl": "https://api.timezonedb.com/",
+      "ApiKey": ""
+    }
+  }
+}

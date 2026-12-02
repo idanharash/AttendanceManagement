@@ -24,6 +24,8 @@ public sealed class AppFactory(SqlServerFixture db, Action<IServiceCollection>? 
     {
         builder.UseEnvironment("Testing");
         builder.UseSetting("ConnectionStrings:Attendance", db.ConnectionString);
+        builder.UseSetting("TimeProviders:IpGeolocation:ApiKey", "test-ipgeolocation-key");
+        builder.UseSetting("TimeProviders:TimeZoneDb:ApiKey", "test-timezonedb-key");
         builder.UseSetting("Session:SecurityStampValidationInterval", "00:00:00");
         if (configureServices is not null)
             builder.ConfigureTestServices(configureServices);

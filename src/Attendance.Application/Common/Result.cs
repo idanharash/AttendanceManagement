@@ -5,6 +5,9 @@ public enum ErrorType
     Validation,
     NotFound,
     Conflict,
+
+    /// <summary>A required external service is not available; the operation can be retried later.</summary>
+    Unavailable,
 }
 
 /// <summary>An expected business outcome that is not success. Bugs are exceptions, never errors.</summary>
@@ -15,6 +18,7 @@ public sealed record Error(ErrorType Type, string Code, string Message)
 
     public static Error NotFound(string code, string message) => new(ErrorType.NotFound, code, message);
     public static Error Conflict(string code, string message) => new(ErrorType.Conflict, code, message);
+    public static Error Unavailable(string code, string message) => new(ErrorType.Unavailable, code, message);
 
     public static Error Validation(string code, string message, IReadOnlyDictionary<string, string[]> details) =>
         new(ErrorType.Validation, code, message) { Details = details };

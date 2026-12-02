@@ -28,7 +28,7 @@ tests/Attendance.IntegrationTests  real API in memory (WebApplicationFactory), r
 - **Concurrency:** call the time provider before touching the database; rely on unique indexes, check constraints and `rowversion`; one `SaveChanges` per operation, explicit transactions only when needed.
 - **Idempotency:** look up the request ID before calling the time provider, so a replay works even when both providers are down.
 - No business rules that the assignment does not define (for example, no maximum shift duration).
-- Never commit secrets: `.env`, user-secrets and the TimeZoneDB key stay outside Git.
+- Never commit secrets: `.env`, user-secrets and the time provider API keys stay outside Git. Provider request URLs carry the key: never log a URL, response body or HttpRequestException of a time provider.
 
 ## Commands
 ```powershell

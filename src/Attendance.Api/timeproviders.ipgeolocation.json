@@ -1,0 +1,8 @@
+{
+  "TimeProviders": {
+    "IpGeolocation": {
+      "BaseUrl": "https://api.ipgeolocation.io/",
+      "ApiKey": ""
+    }
+  }
+}

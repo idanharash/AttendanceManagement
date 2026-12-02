@@ -40,14 +40,27 @@ Status: implemented through **Phase 2** (skeleton, configuration, server-clock g
 
 ## 4. Time
 - **No server or browser clock for attendance.** Enforced at compile time: server-clock APIs are banned in Domain and Application (Roslyn BannedApiAnalyzers, error RS0030). Infrastructure and Api may still use the clock for logging, metrics and timeouts.
-- **External providers:** TimeAPI.io (primary), TimeZoneDB (fallback; free key kept outside Git). About 2 s timeout and one attempt each. Both fail → 503 and no data change. Both are re-verified (availability, any IANA zone, usage terms) before Phase 3.
-  - *Rejected:* WorldTimeAPI (poor availability record); Google Time Zone API (returns an offset for a given time, not the current time).
+- **External providers (verified live in Phase 3, 2026-12-02):** ipgeolocation.io Timezone API v3 (primary), TimeZoneDB v2.1 (fallback). Both need a free key, kept outside Git (user-secrets locally, environment variables or a secret store in production). One attempt each, 2 s per attempt (`TimeProviders:AttemptTimeout`). Both fail → 503 and no data change.
+  - **ipgeolocation.io:** returns the UTC unix time with milliseconds (`current_time_unix`) and the current offset with DST. Free plan: 1,000 requests/day, commercial use allowed; paid plans from about $19/month.
+  - **TimeZoneDB:** HTTPS answered in about 0.5 s. Its `timestamp` is the *local* time written as unix seconds, so UTC = `timestamp - gmtOffset`; one-second precision. Free tier: non-commercial, 1 request/second (fine for a fallback, not for production; premium about $5/month).
+  - *Rejected after measuring:* TimeAPI.io, the original primary: 4-10 s to first byte and 5 of 11 calls returned 502, no published terms. WorldTimeAPI: connections failed. worldclockapi.com: HTTP only, minute precision. API Ninjas: free tier non-commercial. Google Time Zone API: returns an offset for a given time, not the current time.
   - *Rejected:* fetching the time once and adding elapsed time from a local monotonic counter. It saves calls but bends the "no server clock" rule.
-- **Provider structure (Phase 3):** one adapter per external provider, a common adapter interface, and a separate fallback component.
-  - `IExternalTimeProvider` (Application): the only interface use cases see. It returns a `TimeReading` (UTC instant + source) for a time zone, or fails with a "time unavailable" error that becomes 503.
-  - `ITimeProviderAdapter` (Infrastructure): implemented by `TimeApiIoAdapter` and `TimeZoneDbAdapter`. Each adapter owns its typed `HttpClient`, its settings, its request format and its response validation (requested zone, parseable time, offset), and maps the response to a `TimeReading`.
-  - `FallbackTimeProvider` (Infrastructure) implements `IExternalTimeProvider`. It tries the adapters in the configured order, applies the per-attempt timeout, logs and counts each failure, and returns the first valid reading. It contains no provider-specific code.
+- **Provider structure:** one adapter per external provider, a common adapter interface, and a separate fallback component.
+  - `IExternalTimeProvider` (Application): the only interface use cases see. It returns a `TimeReading` (UTC instant + source) for a time zone, or the `time_unavailable` error (`ErrorType.Unavailable` → 503).
+  - `ITimeProviderAdapter` (Infrastructure): `IpGeolocationAdapter`, `TimeZoneDbAdapter`. Each owns its typed `HttpClient`, request format and response parsing, and maps the response to a `TimeReading`.
+  - `FallbackTimeProvider` (Infrastructure) implements `IExternalTimeProvider`: tries the adapters in the configured order, applies the per-attempt timeout, logs and counts each failure (meter `Attendance.TimeProviders`: `time_provider.requests` and `time_provider.duration` by provider and outcome), and returns the first valid reading. It contains no provider-specific code.
   - *Why:* adding, replacing or reordering a provider changes one adapter and configuration, not the fallback logic; each adapter and the fallback rules are tested separately.
+- **Configuration:** `TimeProviders:Primary`, `TimeProviders:Fallback`, `TimeProviders:FallbackEnabled` and `TimeProviders:AttemptTimeout` in `appsettings.json`; each provider's endpoint in its own `timeproviders.{provider}.json`; keys `TimeProviders:IpGeolocation:ApiKey` and `TimeProviders:TimeZoneDb:ApiKey` in user-secrets. Startup validation: every *enabled* provider needs an HTTPS URL and a key; a fallback is required unless `FallbackEnabled` is explicitly `false` (then one provider is allowed and the disabled one needs no key). Messages name the setting, never the value.
+  - Primary and Fallback are two settings rather than an ordered list: configuration arrays merge by index, so overriding a list from environment variables is error-prone.
+- **Timeout vs. cancellation:** the timeout covers the whole attempt: connect, send, response headers *and reading the body* (the body is buffered under the same token; tested with a response whose body never finishes). A provider timeout moves on to the next provider. Cancellation by the caller (request aborted, shutdown) is not a provider failure: it is rethrown immediately and the fallback is not asked.
+- **Response checks:** the returned zone must equal the requested zone; the instant must lie in a fixed plausible range (2020-2100, not "near now": that would need the server clock); the provider's UTC offset must equal the offset from the server's time zone data for that instant (covers DST, half- and quarter-hour zones). A failed check is treated like a provider failure. **These checks keep the data consistent; they cannot prove that the returned time is accurate.** A provider whose clock is wrong but self-consistent would be accepted.
+- **API keys are never exposed.** Both providers accept the key only in the query string (ipgeolocation.io documents no header option), so the request URL is a secret:
+  - our log messages never include the URL, the response body or the exception object; failures are logged by category (timeout, `HttpRequestError`, HTTP status, which check failed);
+  - automatic `HttpClient` logging is removed for these clients (`RemoveAllLoggers`). Defence in depth: .NET 10 already redacts the query string (`?*`) in HttpClient logs, in the `url.full` trace tag and in the `System.Net.Http` request events, which the tests confirmed;
+  - error and validation messages never contain the key;
+  - an integration test runs the real registrations against a closed port and asserts the key is absent from all logs (every level), all `Activity` data and the `System.Net.Http` event payloads.
+  - *Not covered:* the private networking trace source (`Private.InternalDiagnostics.System.Net.Http`), which an operator can enable for low-level debugging, and the redaction opt-out switch `System.Net.Http.DisableUriRedaction`. Neither may be enabled in production.
+- **Out of scope for now (production improvements, see section 9):** retries, a circuit breaker (skip a provider that keeps failing instead of waiting for its timeout on every request), caching, and calling both providers in parallel (lower latency when the primary is slow, at twice the quota).
 - **Time zones:** each tenant has an IANA `TimeZoneId` (the first customer: `Europe/Zurich`, seeded, not hardcoded). The provider is called with the tenant's zone; the response is checked against the requested zone and converted to UTC. All timestamps are stored in UTC; local time is calculated for display, including overnight shifts and DST.
 
 ## 5. Attendance, idempotency and concurrency
@@ -97,7 +110,10 @@ Payroll, vacations, manual attendance corrections, tenant self-service managemen
 - A late clock-out can record a very long shift (for example 30 hours). There is no correction feature; payroll review must handle it.
 - A change to a tenant's time zone reaches existing sessions at the next session revalidation (within 1 minute). No feature changes it today.
 - Account lockout lets someone who knows an email lock that user out for 15 minutes. Per-IP rate limiting on login belongs in production hardening.
-- TimeZoneDB's free tier is for non-commercial use and limited to 1 request/second; production needs a paid plan or another fallback.
+- TimeZoneDB's free tier is for non-commercial use and limited to 1 request/second; production needs a paid plan or another fallback. ipgeolocation.io's free plan allows 1,000 requests/day.
+- Provider responses are checked for consistency, not accuracy (see section 4).
+- The provider must return the zone name exactly as requested. A tenant configured with an alias (for example `Asia/Calcutta` instead of `Asia/Kolkata`) may be answered with the canonical name and rejected; tenant zones should use canonical IANA names.
+- While the primary provider is down, every clock action waits for its timeout (up to 2 s) before the fallback is asked. A circuit breaker would remove that delay.
 
 ## 9. Production readiness
 Written in Phase 7: what is still missing for paying customers, and what is already in the code.
