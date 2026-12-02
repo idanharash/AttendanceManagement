@@ -35,6 +35,10 @@ public sealed class AttendanceController(AttendanceService attendance, Attendanc
         return result.IsSuccess ? result.Value : Problem(result.Error!);
     }
 
+    /// <summary>
+    /// Closes the open shift named by <c>expectedShiftId</c> (the shift the client showed). If another shift is open,
+    /// 409 <c>shift_changed</c> and nothing changes, so a late retry cannot close a newer shift.
+    /// </summary>
     [HttpPost("clock-out")]
     [ProducesResponseType<ShiftView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -43,7 +47,7 @@ public sealed class AttendanceController(AttendanceService attendance, Attendanc
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<ShiftView>> ClockOut(ClockOutRequest request, CancellationToken cancellationToken)
     {
-        var result = await attendance.ClockOutAsync(CurrentUserId, request.RequestId!.Value, cancellationToken);
+        var result = await attendance.ClockOutAsync(CurrentUserId, request.RequestId!.Value, request.ExpectedShiftId!.Value, cancellationToken);
         return result.IsSuccess ? result.Value : Problem(result.Error!);
     }
 
@@ -61,4 +65,4 @@ public sealed class AttendanceController(AttendanceService attendance, Attendanc
 
 public sealed record ClockInRequest([Required] Guid? RequestId, Guid? CloseOpenShiftId);
 
-public sealed record ClockOutRequest([Required] Guid? RequestId);
+public sealed record ClockOutRequest([Required] Guid? RequestId, [Required] Guid? ExpectedShiftId);

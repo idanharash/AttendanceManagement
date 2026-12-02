@@ -23,6 +23,7 @@ internal sealed class IpGeolocationAdapter(HttpClient http, IOptions<TimeProvide
         if (body.TimeZone is not { Name: { } zone, UnixTime: { } unix, OffsetWithDst: { } offsetHours })
             throw new TimeProviderException("The response is missing required fields.");
 
+        ProviderTimeCheck.RequireConvertible(unix, (double)offsetHours * 3600);
         var utc = DateTime.UnixEpoch.AddMilliseconds(Math.Round(unix * 1000));
         var offset = TimeSpan.FromMinutes((double)Math.Round(offsetHours * 60));
         return ProviderTimeCheck.ToReading(Source, timeZoneId, zone, utc, offset);

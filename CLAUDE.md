@@ -48,7 +48,7 @@ docker compose --profile observability up -d   # optional Aspire dashboard for O
 
 ## Web UI rules
 - The backend is the source of truth: re-read attendance state after answers; no polling, no Redux, no router.
-- Clock requests: one `crypto.randomUUID()` per logical operation, stored in `sessionStorage` (`attendance.pending.{tenantId}.{userId}.{operation}`) before sending; Retry reuses it; never resend automatically; never read another user's entry (`src/pendingOperations.ts`, `src/clockOperation.ts`).
+- Clock requests: one `crypto.randomUUID()` per logical operation, stored in `sessionStorage` (`attendance.pending.{tenantId}.{userId}.{operation}`) before sending; Retry reuses it, and a clock-out also keeps its `expectedShiftId` (the shift it was started for); never resend automatically; never read another user's entry (`src/pendingOperations.ts`, `src/clockOperation.ts`).
 - Show attendance times as the API returns them (company zone, numeric UTC offset); the browser clock is used only to pre-fill date filters.
 
 ## Working agreement

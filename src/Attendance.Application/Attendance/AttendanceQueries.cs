@@ -64,8 +64,14 @@ public sealed class AttendanceQueries(IShiftRepository shifts, IEmployeeReposito
         return new AttendanceReport(from, to, timeZoneId, totals, reportShifts);
     }
 
+    // A local date is converted to UTC with the day after it and the zone's offset (at most 14 hours), so the first
+    // and the last representable dates cannot be converted. A technical bound, not a business rule.
+    private static readonly DateOnly EarliestDate = DateOnly.MinValue.AddDays(1), LatestDate = DateOnly.MaxValue.AddDays(-1);
+
     private static Error? ValidateRange(DateOnly from, DateOnly to)
     {
+        if (from < EarliestDate || to > LatestDate)
+            return InvalidRange($"Dates must be between {EarliestDate:yyyy-MM-dd} and {LatestDate:yyyy-MM-dd}.");
         if (to < from)
             return InvalidRange("'to' must not be earlier than 'from'.");
         if (to.DayNumber - from.DayNumber + 1 > MaxRangeDays)

@@ -8,7 +8,7 @@ namespace Attendance.Application.Attendance;
 /// <summary>
 /// Clock in and clock out for the signed-in employee. Order of every operation:
 /// 1. request ID lookup (a replay returns the stored shift without calling the time provider);
-/// 2. state checks that need no time (open shift, confirmation);
+/// 2. state checks that need no time (open shift, confirmation, the shift a clock-out expects);
 /// 3. the external time provider (no database locks are held during the HTTP call);
 /// 4. one SaveChanges; database constraints and the row version are the final guard against races.
 /// Before any refusal the request ID is looked up again, so a concurrent request with the same ID that has just
@@ -18,6 +18,9 @@ public sealed class AttendanceService(IShiftRepository shifts, IExternalTimeProv
 {
     public static readonly Error RequestIdRequired = Error.Validation("request_id_required", "A request ID is required.",
         new Dictionary<string, string[]> { ["requestId"] = ["A non-empty request ID is required."] });
+
+    public static readonly Error ExpectedShiftIdRequired = Error.Validation("expected_shift_id_required", "The shift to clock out of is required.",
+        new Dictionary<string, string[]> { ["expectedShiftId"] = ["The ID of the open shift shown to the user is required."] });
 
     public static readonly Error RequestIdUsedForOtherOperation = Error.Unprocessable("request_id_reused",
         "This request ID was already used for a different operation. Use a new request ID.");
@@ -51,9 +54,9 @@ public sealed class AttendanceService(IShiftRepository shifts, IExternalTimeProv
         return outcome.Result;
     }
 
-    public async Task<Result<ShiftView>> ClockOutAsync(Guid employeeId, Guid requestId, CancellationToken cancellationToken)
+    public async Task<Result<ShiftView>> ClockOutAsync(Guid employeeId, Guid requestId, Guid expectedShiftId, CancellationToken cancellationToken)
     {
-        var outcome = await ClockOutCoreAsync(employeeId, requestId, cancellationToken);
+        var outcome = await ClockOutCoreAsync(employeeId, requestId, expectedShiftId, cancellationToken);
         metrics.Record(AttendanceMetrics.ClockOut, outcome.Result, outcome.Replayed);
         return outcome.Result;
     }
@@ -91,10 +94,12 @@ public sealed class AttendanceService(IShiftRepository shifts, IExternalTimeProv
         };
     }
 
-    private async Task<Outcome> ClockOutCoreAsync(Guid employeeId, Guid requestId, CancellationToken cancellationToken)
+    private async Task<Outcome> ClockOutCoreAsync(Guid employeeId, Guid requestId, Guid expectedShiftId, CancellationToken cancellationToken)
     {
         if (requestId == Guid.Empty)
             return RequestIdRequired;
+        if (expectedShiftId == Guid.Empty)
+            return ExpectedShiftIdRequired;
         var (_, timeZoneId) = Tenant();
         var zone = LocalTime.FindZone(timeZoneId);
 
@@ -104,6 +109,11 @@ public sealed class AttendanceService(IShiftRepository shifts, IExternalTimeProv
         var open = await shifts.GetOpenShiftAsync(employeeId, cancellationToken);
         if (open is null)
             return await ReplayOrAsync(employeeId, requestId, isClockIn: false, zone, NoOpenShift, cancellationToken);
+
+        // The client names the shift it showed. A different open shift means the state changed elsewhere (for example,
+        // a late retry after the shift was closed and a new one opened on another device): close nothing.
+        if (open.Id != expectedShiftId)
+            return await ReplayOrAsync(employeeId, requestId, isClockIn: false, zone, ShiftChanged, cancellationToken);
 
         var reading = await time.GetCurrentTimeAsync(timeZoneId, cancellationToken);
         if (!reading.IsSuccess)

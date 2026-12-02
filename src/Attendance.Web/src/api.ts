@@ -136,7 +136,8 @@ export const api = {
   currentShift: () => request<Shift | undefined>('GET', '/api/attendance/current'),
   clockIn: (requestId: string, closeOpenShiftId?: string) =>
     request<Shift>('POST', '/api/attendance/clock-in', { requestId, closeOpenShiftId: closeOpenShiftId ?? null }),
-  clockOut: (requestId: string) => request<Shift>('POST', '/api/attendance/clock-out', { requestId }),
+  clockOut: (requestId: string, expectedShiftId?: string) =>
+    request<Shift>('POST', '/api/attendance/clock-out', { requestId, expectedShiftId: expectedShiftId ?? null }),
   myShifts: (from: string, to: string) =>
     request<Shift[]>('GET', `/api/attendance/shifts?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
 

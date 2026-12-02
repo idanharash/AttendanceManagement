@@ -14,6 +14,11 @@ export interface PendingOperation {
   closeOpenShiftId?: string;
   /** Confirmed clock-in only: that shift's local start, as shown in the confirmation dialog. */
   openShiftClockInLocal?: string;
+  /**
+   * Clock-out only: the open shift shown when the user clicked Clock out. Every retry sends this same ID, so a late
+   * retry cannot close a newer shift opened in the meantime (the API answers 409 shift_changed instead).
+   */
+  expectedShiftId?: string;
 }
 
 export interface Owner {
@@ -63,6 +68,7 @@ function parse(raw: string | null, operation: Operation): PendingOperation | und
       requestId: value.requestId,
       ...(typeof value.closeOpenShiftId === 'string' ? { closeOpenShiftId: value.closeOpenShiftId } : {}),
       ...(typeof value.openShiftClockInLocal === 'string' ? { openShiftClockInLocal: value.openShiftClockInLocal } : {}),
+      ...(typeof value.expectedShiftId === 'string' ? { expectedShiftId: value.expectedShiftId } : {}),
     };
   } catch {
     return undefined;

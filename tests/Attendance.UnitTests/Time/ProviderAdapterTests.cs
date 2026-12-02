@@ -68,6 +68,11 @@ public sealed class ProviderAdapterTests
     [InlineData(HttpStatusCode.OK, """{"time_zone":{"name":"Europe/Berlin","offset_with_dst":1,"current_time_unix":1796202930.0}}""")]
     [InlineData(HttpStatusCode.OK, """{"time_zone":{"name":"Europe/Zurich","offset_with_dst":2,"current_time_unix":1796202930.0}}""")]
     [InlineData(HttpStatusCode.OK, """{"time_zone":{"name":"Europe/Zurich","offset_with_dst":1,"current_time_unix":0}}""")]
+    // Extreme numbers: rejected before conversion, so they never throw anything but TimeProviderException (review finding 1)
+    [InlineData(HttpStatusCode.OK, """{"time_zone":{"name":"Europe/Zurich","offset_with_dst":1,"current_time_unix":1e300}}""")]
+    [InlineData(HttpStatusCode.OK, """{"time_zone":{"name":"Europe/Zurich","offset_with_dst":1,"current_time_unix":-1e300}}""")]
+    [InlineData(HttpStatusCode.OK, """{"time_zone":{"name":"Europe/Zurich","offset_with_dst":1e20,"current_time_unix":1796202930.0}}""")]
+    [InlineData(HttpStatusCode.OK, """{"time_zone":{"name":"Europe/Zurich","offset_with_dst":1e27,"current_time_unix":1796202930.0}}""")]
     public async Task IpGeolocation_rejects_unusable_responses(HttpStatusCode status, string body)
     {
         var adapter = IpGeolocation(new StubHandler(Json(body, status)));
@@ -86,6 +91,10 @@ public sealed class ProviderAdapterTests
     [InlineData(HttpStatusCode.OK, """{"status":"OK","zoneName":"Europe/Berlin","gmtOffset":3600,"timestamp":1796206530}""")]
     [InlineData(HttpStatusCode.OK, """{"status":"OK","zoneName":"Europe/Zurich","gmtOffset":7200,"timestamp":1796210130}""")]
     [InlineData(HttpStatusCode.OK, """{"status":"OK","zoneName":"Europe/Zurich","gmtOffset":3600,"timestamp":3600}""")]
+    // Extreme numbers (review finding 1)
+    [InlineData(HttpStatusCode.OK, """{"status":"OK","zoneName":"Europe/Zurich","gmtOffset":3600,"timestamp":9223372036854775807}""")]
+    [InlineData(HttpStatusCode.OK, """{"status":"OK","zoneName":"Europe/Zurich","gmtOffset":-9223372036854775808,"timestamp":1796206530}""")]
+    [InlineData(HttpStatusCode.OK, """{"status":"OK","zoneName":"Europe/Zurich","gmtOffset":9223372036854775807,"timestamp":1796206530}""")]
     public async Task TimeZoneDb_rejects_unusable_responses(HttpStatusCode status, string body)
     {
         var adapter = TimeZoneDb(new StubHandler(Json(body, status)));

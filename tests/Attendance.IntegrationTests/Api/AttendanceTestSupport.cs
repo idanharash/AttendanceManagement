@@ -15,8 +15,21 @@ internal static class AttendanceTestSupport
     public static Task<HttpResponseMessage> ClockInAsync(this ApiClient client, Guid requestId, Guid? closeOpenShiftId = null) =>
         client.PostAsync("/api/attendance/clock-in", new { requestId, closeOpenShiftId });
 
-    public static Task<HttpResponseMessage> ClockOutAsync(this ApiClient client, Guid requestId) =>
-        client.PostAsync("/api/attendance/clock-out", new { requestId });
+    /// <summary>
+    /// Clock-out of <paramref name="expectedShiftId"/>; by default the shift that is open now, as the UI sends it
+    /// (a random ID when none is open, so the request is still well-formed).
+    /// </summary>
+    public static async Task<HttpResponseMessage> ClockOutAsync(this ApiClient client, Guid requestId, Guid? expectedShiftId = null)
+    {
+        expectedShiftId ??= await client.OpenShiftIdAsync() ?? Guid.NewGuid();
+        return await client.PostAsync("/api/attendance/clock-out", new { requestId, expectedShiftId });
+    }
+
+    public static async Task<Guid?> OpenShiftIdAsync(this ApiClient client)
+    {
+        using var response = await client.GetAsync("/api/attendance/current");
+        return response.StatusCode == System.Net.HttpStatusCode.OK ? (await response.ReadShiftAsync()).Id : null;
+    }
 
     public static async Task<ShiftView> ReadShiftAsync(this HttpResponseMessage response) =>
         (await response.Content.ReadFromJsonAsync<ShiftView>(Ct))!;

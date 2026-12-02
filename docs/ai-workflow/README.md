@@ -1,16 +1,23 @@
 # AI workflow
 
-How this project was built with Claude Code: the prompts, plans, feedback and corrections.
+How this project was built with Claude Code: the user's prompts, the plans, the user's feedback and the corrections to Claude. The current design is in [DECISIONS.md](../../DECISIONS.md); these notes are the history of how it was reached.
 
-| Path | Contents |
+| Phase | Contents |
 |---|---|
-| [00-initial-design-discussion.md](00-initial-design-discussion.md) | Architecture discussion in Claude Chat, before any code. Verbatim export; the chat's tool calls appear only as placeholders. |
-| [01-design-status.md](01-design-status.md) | Decisions agreed in Claude Code after that discussion, including the ones changed along the way. |
-| `phases/phase-N.md` | Per phase: the approved plan, the user's feedback, corrections to Claude, and the verified results. |
+| [Phase 0](phases/phase-0.md) | Design discussion before any code (the user's original prompts verbatim, Claude's review, the agreed design and which decisions changed later), then the repository foundation |
+| [Phase 1](phases/phase-1.md) | Domain model, database schema and tenant isolation |
+| [Phase 2](phases/phase-2.md) | Authentication, tenant context and employee management |
+| [Phase 3](phases/phase-3.md) | External time providers with fallback |
+| [Phase 4](phases/phase-4.md) | Clock in/out, idempotency, my shifts and the company report |
+| [Phase 5](phases/phase-5.md) | React UI |
+| [Phase 6](phases/phase-6.md) | Logs, metrics, health checks, rate limiting, CI and load test |
+| [Phase 7](phases/phase-7.md) | Final verification, the user's manual code review (three defects fixed) and delivery |
+
+Each phase file has the same parts: the approved plan, the user's feedback (before approval and at the review), corrections to Claude with what caught them, and the verified results.
 
 ## Process per phase
-Plan → user approval → implement → build and tests → end-to-end check → report → user review → commit (only with approval) → notes saved here.
+Plan → user approval → implement → build and tests → break-the-code checks → end-to-end check → report → user review → commit (only with approval; one commit per phase) → notes saved here.
 
 ## What is recorded
-- Full session exports are not kept. The curated phase notes are the record: plans, the user's feedback, corrections and test results.
+- The curated phase notes are the record. Full session exports are not kept.
 - Raw Claude Code transcripts (JSONL under `~/.claude/projects/`) are not committed: they are unencrypted and may contain anything a tool read.

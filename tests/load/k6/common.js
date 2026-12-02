@@ -91,8 +91,9 @@ export function clockIn(requestId, closeOpenShiftId) {
   return post('/api/attendance/clock-in', { requestId, closeOpenShiftId }, 'clock-in');
 }
 
-export function clockOut(requestId) {
-  return post('/api/attendance/clock-out', { requestId }, 'clock-out');
+/** Clock-out of the shift the caller saw open (the API requires it, as the UI sends it). */
+export function clockOut(requestId, expectedShiftId) {
+  return post('/api/attendance/clock-out', { requestId, expectedShiftId }, 'clock-out');
 }
 
 export const uuidv4 = () => crypto.randomUUID();

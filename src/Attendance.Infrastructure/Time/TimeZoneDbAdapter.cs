@@ -25,6 +25,7 @@ internal sealed class TimeZoneDbAdapter(HttpClient http, IOptions<TimeProvidersO
         if (body is not { ZoneName: { } zone, LocalTimestamp: { } local, GmtOffset: { } offsetSeconds })
             throw new TimeProviderException("The response is missing required fields.");
 
+        ProviderTimeCheck.RequireConvertible((double)local - offsetSeconds, offsetSeconds);
         var utc = DateTime.UnixEpoch.AddSeconds(local - offsetSeconds);
         return ProviderTimeCheck.ToReading(Source, timeZoneId, zone, utc, TimeSpan.FromSeconds(offsetSeconds));
     }

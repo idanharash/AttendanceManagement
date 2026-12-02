@@ -18,6 +18,13 @@ describe('pending operations in sessionStorage', () => {
     expect(loadPending(alice)).toEqual(pending);
   });
 
+  it('keeps the shift a clock-out was started for', () => {
+    const pending = { operation: 'clock-out' as const, requestId: 'r2', expectedShiftId: 's7' };
+    savePending(alice, pending);
+
+    expect(loadPending(alice)).toEqual(pending);
+  });
+
   it('never returns another user or tenant an operation', () => {
     savePending(alice, { operation: 'clock-out', requestId: 'r1' });
 

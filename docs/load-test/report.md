@@ -15,6 +15,8 @@ Run `20261202155051` on 2026-12-02 with `tests/load/run-loadtest.ps1` (Phase 6, 
 
 All 25 runner assertions passed (exit code 0).
 
+**Re-run after the independent review (Phase 7).** Clock-out now requires `expectedShiftId`, so the k6 scripts send the shift they saw open. Run `20261202164436`: all 25 assertions passed again; steady p95 196 ms (0 of 14,816 requests failed, 14,732 of 14,732 checks); contention p95 545 ms (reported only; 2,146 requests, 322 of 322 checks); provider calls = created operations, fallback not called. The figures below are from the Phase 6 run.
+
 ## Latency target
 The plan set "p95 under 500 ms" for both scenarios. That number was not based on a prior benchmark, a capacity analysis or a business requirement. The contention bursts send about 100 clock requests at the same moment, roughly ten times what the steady load has in flight, and missed it in every run:
 

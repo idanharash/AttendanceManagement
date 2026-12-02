@@ -10,7 +10,7 @@ Goal: the database schema enforces the agreed rules, and tenant isolation is pro
 5. Repositories deferred to the phases that use them (`EmployeeRepository` in Phase 2, `ShiftRepository` in Phase 4).
 
 ## User feedback and changes
-- **During planning:** for Phase 3, one adapter per time provider behind a common interface, and a separate fallback component. Documented in DECISIONS.md and 01-design-status.md; not implemented in this phase.
+- **During planning:** for Phase 3, one adapter per time provider behind a common interface, and a separate fallback component. Documented in DECISIONS.md; not implemented in this phase.
 - **At approval:**
   - Tenant write protection must also cover detached entities and `Attach`/`Update`, with integration tests.
   - Idempotency keys scoped per tenant, employee and operation.

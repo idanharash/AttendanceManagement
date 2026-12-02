@@ -2,70 +2,90 @@
 
 A multi-tenant clock-in / clock-out system. Companies manage their own employees; every attendance timestamp comes from an external time API in the company's time zone.
 
-> Status: Phase 6 (production readiness: structured logs, metrics, health checks, login rate limiting, CI and a load test). Features are added phase by phase; see [docs/ai-workflow](docs/ai-workflow/).
+> Status: complete (Phases 0–7). Built and verified phase by phase with Claude Code; see [docs/ai-workflow](docs/ai-workflow/). The system is not production-ready: [DECISIONS.md](DECISIONS.md) section 9 lists what is in the code and what is still missing before paying customers.
+
+**Contents:** [Quick start](#quick-start-from-a-fresh-clone) · [Demo accounts](#demo-accounts-development-only) · [Web UI development](#web-ui-development) · [API](#api) · [Health, logs and metrics](#health-logs-and-metrics) · [Database migrations](#database-migrations) · [Tests](#tests) · [Documentation](#documentation)
 
 ## Prerequisites
-- .NET SDK 10.0.100 or later
-- Docker Desktop (for the local SQL Server)
-- Node.js 20.15 or later with npm (for the web UI)
+| Tool | Version | Used for |
+|---|---|---|
+| .NET SDK | 10.0.100 or later (`global.json`) | API, tests |
+| Docker Desktop | running | Local SQL Server; integration tests (Testcontainers); load test |
+| Node.js with npm | 20.x (20.15 or later), or 22 or later | Web UI |
+| Free API keys | [ipgeolocation.io](https://ipgeolocation.io/) and [TimeZoneDB](https://timezonedb.com/register) | Every clock-in and clock-out time comes from these providers |
 
-## Run locally
+## Quick start (from a fresh clone)
+Run every command from the repository root in PowerShell.
 
-1. Create `.env` from the example and set a strong SA password:
+1. **Clone** the repository and open its folder:
+   ```powershell
+   git clone <repository-url> AttendanceManagement
+   ```
+   ```powershell
+   cd AttendanceManagement
+   ```
+2. **Database password:** create `.env` (ignored by Git) from the example and replace `<choose-a-strong-password>` with a strong SA password (at least 8 characters with three of: upper case, lower case, digits, symbols). `MSSQL_PORT` is the host port, 14333 by default; change it only if that port is taken.
    ```powershell
    Copy-Item .env.example .env
    ```
-2. Start SQL Server and wait until it is `healthy`:
+3. **Start SQL Server** (Docker) and wait until it is healthy:
    ```powershell
-   docker compose up -d
-   docker compose ps
+   docker compose up -d --wait
    ```
-3. Give the API its connection string through user-secrets (never committed). Use the same password as in `.env`:
+4. **Connection string** for the API, through user-secrets (never committed). Use the password from `.env` (and its port, if you changed it):
    ```powershell
    dotnet user-secrets set "ConnectionStrings:Attendance" "Server=localhost,14333;Database=Attendance;User Id=sa;Password=<your-password>;TrustServerCertificate=True" --project src/Attendance.Api
    ```
-4. Create free accounts at [ipgeolocation.io](https://ipgeolocation.io/) and [TimeZoneDB](https://timezonedb.com/register), then store both API keys in user-secrets (never committed):
+5. **Time provider keys:** create free accounts at [ipgeolocation.io](https://ipgeolocation.io/) (primary) and [TimeZoneDB](https://timezonedb.com/register) (fallback), then store both keys in user-secrets (never committed):
    ```powershell
    dotnet user-secrets set "TimeProviders:IpGeolocation:ApiKey" "<ipgeolocation-key>" --project src/Attendance.Api
+   ```
+   ```powershell
    dotnet user-secrets set "TimeProviders:TimeZoneDb:ApiKey" "<timezonedb-key>" --project src/Attendance.Api
    ```
-   To run with one provider only, set `TimeProviders:FallbackEnabled` to `false` (the fallback then needs no key).
-5. Trust the .NET development certificate once (the session cookie is `Secure`, so the API runs on HTTPS):
+   To run with the primary provider only, also set `TimeProviders:FallbackEnabled` to `false`; the fallback then needs no key.
+6. **HTTPS certificate:** trust the .NET development certificate once (the session cookie is `Secure`, so the API runs on HTTPS):
    ```powershell
    dotnet dev-certs https --trust
    ```
-6. Run the API:
+7. **Build the web UI** into the API's `wwwroot` (not committed):
+   ```powershell
+   npm ci --prefix src/Attendance.Web
+   ```
+   ```powershell
+   npm run build --prefix src/Attendance.Web
+   ```
+8. **Run the API**, which also serves the UI:
    ```powershell
    dotnet run --project src/Attendance.Api --launch-profile https
    ```
-   In Development the API creates the database, applies migrations and seeds the demo tenants and users on startup.
-   `GET https://localhost:7093/health/live` returns `Healthy`.
+   In Development the API creates the database, applies the migrations and seeds the demo companies and users on startup. If a required setting is missing, it stops with a message naming the setting (never its value).
+9. **Open** `https://localhost:7093` and sign in with a [demo account](#demo-accounts-development-only). `https://localhost:7093/health/ready` shows the database and time provider status.
+10. **Run the tests** (Docker must be running; see [Tests](#tests) for details):
+    ```powershell
+    dotnet test
+    ```
+    ```powershell
+    npm test --prefix src/Attendance.Web
+    ```
 
-If a required setting is missing, the API stops at startup with a message naming the setting.
-
-### Web UI
-The React app in `src/Attendance.Web` runs on the same origin as the API (the session cookie is `SameSite=Strict`). Install its dependencies once:
-```powershell
-npm ci --prefix src/Attendance.Web
-```
-- **Development** (hot reload): keep the API running and start the dev server, then open `http://localhost:5173`. It proxies `/api` to `https://localhost:7093`.
-  ```powershell
-  npm run dev --prefix src/Attendance.Web
-  ```
-- **Served by the API:** build the app into the API's `wwwroot` (not committed), run the API, and open `https://localhost:7093`.
-  ```powershell
-  npm run build --prefix src/Attendance.Web
-  ```
-
-Employees see Clock and My shifts; company admins also see Employees and Report. Times are shown in the company's time zone with the UTC offset (for example `2026-03-29 06:00 UTC+02:00`). If a clock request is not confirmed (network error, 503, page refresh, expired session), the Clock screen shows it with **Retry**, which sends the same request ID so it is never recorded twice, and **Discard**.
+To stop SQL Server afterwards: `docker compose down` (add `-v` to delete the database volume as well).
 
 ### Demo accounts (Development only)
-The password for all four is `DevelopmentSeed:DemoPassword` in `src/Attendance.Api/appsettings.Development.json`.
+All four use the password `Demo-Attendance-2026` (`DevelopmentSeed:DemoPassword` in `src/Attendance.Api/appsettings.Development.json`; development data only).
 
 | Company (time zone) | Admin | Employee |
 |---|---|---|
 | Zurich Demo AG (`Europe/Zurich`) | `admin@zurich.example.com` | `employee@zurich.example.com` |
 | New York Demo Inc (`America/New_York`) | `admin@newyork.example.com` | `employee@newyork.example.com` |
+
+Employees see Clock and My shifts; company admins also see Employees and Report. Times are shown in the company's time zone with the UTC offset (for example `2026-03-29 06:00 UTC+02:00`). If a clock request is not confirmed (network error, 503, page refresh, expired session), the Clock screen shows it with **Retry**, which sends the same request ID so it is never recorded twice, and **Discard**.
+
+### Web UI development
+The React app in `src/Attendance.Web` must run on the same origin as the API (the session cookie is `SameSite=Strict`). For hot reload, keep the API running, start the Vite dev server and open `http://localhost:5173`; it proxies `/api` to `https://localhost:7093`:
+```powershell
+npm run dev --prefix src/Attendance.Web
+```
 
 ## API
 All endpoints are under `/api` and need a session, except `GET /api/auth/csrf`, `POST /api/auth/login`, `/health/live` and `/health/ready`.
@@ -83,11 +103,11 @@ Every POST must send the CSRF token: call `GET /api/auth/csrf` and send the `XSR
 | `POST /api/employees/{id}/deactivate` | CompanyAdmin | Deactivate; ends the user's sessions |
 | `GET /api/attendance/current` | signed in | The user's open shift (200) or none (204) |
 | `POST /api/attendance/clock-in` | signed in | `{ "requestId", "closeOpenShiftId"? }` → the shift; 409 `confirmation_required` while a shift is open |
-| `POST /api/attendance/clock-out` | signed in | `{ "requestId" }` → the closed shift |
+| `POST /api/attendance/clock-out` | signed in | `{ "requestId", "expectedShiftId" }` → the closed shift; 409 `shift_changed` if another shift is open |
 | `GET /api/attendance/shifts?from=&to=` | signed in | The user's shifts that started on these local dates |
 | `GET /api/reports/attendance?from=&to=&employeeId=` | CompanyAdmin | The company's shifts and worked time per employee (closed shifts only) |
 
-`requestId` is a client-generated GUID, one per operation. Sending the same request again returns the stored shift without calling the time provider, even when the providers are down. Times are returned in UTC and in the company's local time with its offset; query dates are local dates, both inclusive, at most 366 days. If no time provider answers, the API returns 503 and stores nothing: retry with the same `requestId`.
+`requestId` is a client-generated GUID, one per operation; `expectedShiftId` (required) is the open shift the client showed, so a late retry cannot close a newer shift. Sending the same request again returns the stored shift without calling the time provider, even when the providers are down. Times are returned in UTC and in the company's local time with its offset; query dates are local dates, both inclusive, at most 366 days, between 0001-01-02 and 9999-12-30. If no time provider answers, the API returns 503 and stores nothing: retry with the same `requestId`.
 
 Sign-in is limited to 10 attempts per minute per client IP address; further attempts get 429 with `Retry-After` (see [DECISIONS.md](DECISIONS.md) section 5b for the limits of IP-based limiting).
 
@@ -145,6 +165,8 @@ Results are written to `tests/load/results` (not committed). The latest report: 
 GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on every push and pull request to `main`: the backend build and all tests (SQL Server through Testcontainers on the runner's Docker), and the web UI's `npm ci`, tests, type check and build. The load test runs only locally.
 
 ## Documentation
-- [DECISIONS.md](DECISIONS.md): design decisions, alternatives, edge cases, limitations.
+- [DECISIONS.md](DECISIONS.md): design decisions, alternatives, edge cases, what we chose not to do, known limitations, and the production chapter (section 9: what is in the code and what is still missing).
 - [CLAUDE.md](CLAUDE.md) and [.claude/](.claude/): Claude Code instructions and permissions.
-- [docs/ai-workflow/](docs/ai-workflow/): prompts, plans, feedback and corrections from working with Claude Code.
+- [docs/ai-workflow/](docs/ai-workflow/): the user's prompts, plans, feedback and corrections to Claude, phase by phase.
+- [docs/load-test/report.md](docs/load-test/report.md): load test environment, workload and results.
+- [docs/delivery-checklist.md](docs/delivery-checklist.md): every assignment requirement and where it is met.

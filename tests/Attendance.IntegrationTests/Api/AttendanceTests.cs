@@ -222,6 +222,70 @@ public sealed class AttendanceTests(SqlServerFixture db) : IAsyncDisposable
         Assert.Single(await db.ShiftsInDatabaseAsync(tenant.Id, tenant.Employee.Id));
     }
 
+    // ---------- Clock-out names the shift it closes (independent review, Phase 7) ----------
+
+    [Fact]
+    public async Task A_late_clock_out_retry_cannot_close_a_newer_shift()
+    {
+        var tenant = await _app.CreateTenantAsync();
+        using var deviceA = await SignedInAsync(tenant.Employee);
+        using var deviceB = await SignedInAsync(tenant.Employee);
+        var first = await (await deviceA.ClockInAsync(Guid.NewGuid())).ReadShiftAsync();
+        var pendingOnA = Guid.NewGuid(); // device A's clock-out of the first shift; it never reached the server
+        (await deviceB.ClockOutAsync(Guid.NewGuid(), first.Id)).Dispose();
+        var second = await (await deviceB.ClockInAsync(Guid.NewGuid())).ReadShiftAsync();
+        var rowVersion = await db.RowVersionAsync(tenant.Id, second.Id);
+        var calls = _app.Time.Calls;
+
+        using var retry = await deviceA.ClockOutAsync(pendingOnA, first.Id);
+
+        Assert.Equal(HttpStatusCode.Conflict, retry.StatusCode);
+        Assert.Equal("shift_changed", await retry.ProblemCodeAsync());
+        Assert.Equal(calls, _app.Time.Calls);
+        Assert.Equal(rowVersion, await db.RowVersionAsync(tenant.Id, second.Id));
+        var stored = (await db.ShiftsInDatabaseAsync(tenant.Id, tenant.Employee.Id)).Single(s => s.Id == second.Id);
+        Assert.Equal((ShiftStatus.Open, (Guid?)null), (stored.Status, stored.ClockOutRequestId));
+    }
+
+    [Fact]
+    public async Task A_clock_out_that_succeeded_is_replayed_even_after_a_newer_shift_opened()
+    {
+        var tenant = await _app.CreateTenantAsync();
+        using var client = await SignedInAsync(tenant.Employee);
+        var first = await (await client.ClockInAsync(Guid.NewGuid())).ReadShiftAsync();
+        var clockOutId = Guid.NewGuid();
+        var closed = await (await client.ClockOutAsync(clockOutId, first.Id)).ReadShiftAsync(); // response lost
+        var second = await (await client.ClockInAsync(Guid.NewGuid())).ReadShiftAsync();
+        var calls = _app.Time.Calls;
+
+        using var replay = await client.ClockOutAsync(clockOutId, first.Id); // the retry finds its stored result first
+
+        Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+        Assert.Equal(closed, await replay.ReadShiftAsync());
+        Assert.Equal(calls, _app.Time.Calls);
+        Assert.Equal(second.Id, await client.OpenShiftIdAsync());
+    }
+
+    [Theory]
+    [InlineData("""{"requestId":"6d1f8a52-35c3-4a8e-9e3b-2f0d6a1c9b11"}""")]
+    [InlineData("""{"requestId":"6d1f8a52-35c3-4a8e-9e3b-2f0d6a1c9b11","expectedShiftId":null}""")]
+    [InlineData("""{"requestId":"6d1f8a52-35c3-4a8e-9e3b-2f0d6a1c9b11","expectedShiftId":"00000000-0000-0000-0000-000000000000"}""")]
+    [InlineData("""{"requestId":"6d1f8a52-35c3-4a8e-9e3b-2f0d6a1c9b11","expectedShiftId":"not-a-guid"}""")]
+    public async Task A_missing_or_invalid_expected_shift_id_is_rejected(string body)
+    {
+        var tenant = await _app.CreateTenantAsync();
+        using var client = await SignedInAsync(tenant.Employee);
+        var open = await (await client.ClockInAsync(Guid.NewGuid())).ReadShiftAsync();
+        var calls = _app.Time.Calls;
+
+        using var response = await client.Http.PostAsync("/api/attendance/clock-out",
+            new StringContent(body, System.Text.Encoding.UTF8, "application/json"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(calls, _app.Time.Calls);
+        Assert.Equal(open.Id, await client.OpenShiftIdAsync());
+    }
+
     [Fact]
     public async Task A_request_id_used_for_the_other_operation_is_unprocessable()
     {

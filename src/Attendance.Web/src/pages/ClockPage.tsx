@@ -88,13 +88,15 @@ export function ClockPage({ me }: { me: Me }) {
 
   function start(operation: Operation, confirmed?: Confirmation) {
     if (inFlight.current) return;
-    // One request ID per logical operation, created once; every retry of this operation reuses it.
+    // One request ID per logical operation, created once; every retry of this operation reuses it, and a clock-out
+    // keeps the shift it was started for.
     void run({
       operation,
       requestId: crypto.randomUUID(),
       ...(confirmed
         ? { closeOpenShiftId: confirmed.openShiftId, openShiftClockInLocal: confirmed.openShiftClockInLocal }
         : {}),
+      ...(operation === 'clock-out' && current ? { expectedShiftId: current.id } : {}),
     });
   }
 

@@ -27,7 +27,7 @@ export async function sendOperation(owner: Owner, pending: PendingOperation): Pr
   const response =
     pending.operation === 'clock-in'
       ? await api.clockIn(pending.requestId, pending.closeOpenShiftId)
-      : await api.clockOut(pending.requestId);
+      : await api.clockOut(pending.requestId, pending.expectedShiftId);
 
   if (response.ok) {
     removePending(owner, pending.operation);

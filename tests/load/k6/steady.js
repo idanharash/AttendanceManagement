@@ -42,14 +42,15 @@ function employee(account) {
   const current = get('/api/attendance/current', 'current');
   check(current, { 'current answered': (r) => r.status === 200 || r.status === 204 });
   const open = current.status === 200;
+  const openShiftId = open ? current.json('id') : undefined;
 
   const requestId = uuidv4();
-  const res = open ? clockOut(requestId) : clockIn(requestId);
+  const res = open ? clockOut(requestId, openShiftId) : clockIn(requestId);
   if (check(res, { 'clock operation succeeded': (r) => r.status === 200 })) (open ? clockOutCreated : clockInCreated).add(1);
 
   // A quarter of the operations are sent again with the same request ID, as the UI's Retry does after a lost response.
   if (Math.random() < 0.25) {
-    const replay = open ? clockOut(requestId) : clockIn(requestId);
+    const replay = open ? clockOut(requestId, openShiftId) : clockIn(requestId);
     check(replay, { 'replay returns the same shift': (r) => r.status === 200 && r.json('id') === res.json('id') });
     replays.add(1);
   }

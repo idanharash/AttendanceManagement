@@ -133,6 +133,10 @@ public sealed class AttendanceReportTests(SqlServerFixture db) : IAsyncDisposabl
     [InlineData("/api/reports/attendance?from=2026-12-01&to=not-a-date")]
     [InlineData("/api/attendance/shifts?from=2026-12-31&to=2026-12-01")]
     [InlineData("/api/attendance/shifts?from=2026-12-01")]
+    // Dates whose UTC range cannot be represented (review finding 3; the test tenant is in Europe/Zurich, ahead of UTC)
+    [InlineData("/api/attendance/shifts?from=9999-12-01&to=9999-12-31")]
+    [InlineData("/api/reports/attendance?from=9999-12-01&to=9999-12-31")]
+    [InlineData("/api/attendance/shifts?from=0001-01-01&to=0001-01-31")]
     public async Task Invalid_date_ranges_are_rejected(string url)
     {
         var tenant = await _app.CreateTenantAsync();

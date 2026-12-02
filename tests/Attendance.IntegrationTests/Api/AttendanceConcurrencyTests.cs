@@ -49,10 +49,10 @@ public sealed class AttendanceConcurrencyTests(SqlServerFixture db) : IAsyncDisp
     public async Task Parallel_clock_outs_with_different_request_ids_close_the_shift_once()
     {
         var (tenant, client) = await EmployeeAsync();
-        (await client.ClockInAsync(Guid.NewGuid())).Dispose();
+        var open = await (await client.ClockInAsync(Guid.NewGuid())).ReadShiftAsync();
         var requestIds = Enumerable.Range(0, Parallel).Select(_ => Guid.NewGuid()).ToArray();
 
-        var responses = await RaceAsync(i => client.ClockOutAsync(requestIds[i]));
+        var responses = await RaceAsync(i => client.ClockOutAsync(requestIds[i], open.Id));
 
         var winner = Assert.Single(responses, r => r.StatusCode == HttpStatusCode.OK);
         foreach (var refused in responses.Where(r => r != winner))
@@ -70,10 +70,10 @@ public sealed class AttendanceConcurrencyTests(SqlServerFixture db) : IAsyncDisp
     public async Task Parallel_clock_outs_with_the_same_request_id_all_return_the_closed_shift()
     {
         var (tenant, client) = await EmployeeAsync();
-        (await client.ClockInAsync(Guid.NewGuid())).Dispose();
+        var open = await (await client.ClockInAsync(Guid.NewGuid())).ReadShiftAsync();
         var requestId = Guid.NewGuid();
 
-        var responses = await RaceAsync(_ => client.ClockOutAsync(requestId));
+        var responses = await RaceAsync(_ => client.ClockOutAsync(requestId, open.Id));
 
         Assert.All(responses, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
         var shift = Assert.Single(await db.ShiftsInDatabaseAsync(tenant.Id, tenant.Employee.Id));

@@ -42,11 +42,11 @@ export function setup() {
 
 let signedIn = false;
 
-function burst(operation, requestIds) {
+function burst(operation, requestIds, expectedShiftId) {
   const requests = requestIds.map((requestId) => ({
     method: 'POST',
     url: `${BASE}/api/attendance/${operation}`,
-    body: JSON.stringify({ requestId }),
+    body: JSON.stringify(operation === 'clock-out' ? { requestId, expectedShiftId } : { requestId }),
     params: { headers: headers(), tags: { name: `${operation} burst` } },
   }));
   burstRequests.add(requests.length);
@@ -71,7 +71,7 @@ export default function (data) {
   clockInCreated.add(1);
 
   const outId = uuidv4();
-  const sameOut = burst('clock-out', same(outId));
+  const sameOut = burst('clock-out', same(outId), shiftId);
   check(sameOut, {
     'same-ID clock-outs all return the closed shift': (rs) => rs.every((r) => r.status === 200 && r.json('id') === shiftId && r.json('status') === 'Closed'),
   });
@@ -81,13 +81,13 @@ export default function (data) {
   check(diffIn, { 'different-ID clock-ins: one wins, the rest need confirmation': (rs) => ok(rs).length === 1 && conflicts(rs).length === BURST - 1 });
   clockInCreated.add(ok(diffIn).length);
 
-  const diffOut = burst('clock-out', different());
+  const diffOut = burst('clock-out', different(), ok(diffIn)[0]?.json('id'));
   check(diffOut, { 'different-ID clock-outs: one wins, the rest conflict': (rs) => ok(rs).length === 1 && conflicts(rs).length === BURST - 1 });
   clockOutCreated.add(ok(diffOut).length);
 
   // Sequential replays after the commits: answered from the database.
   check(clockIn(inId), { 'clock-in replay after commit': (r) => r.status === 200 && r.json('id') === shiftId });
-  check(clockOut(outId), { 'clock-out replay after commit': (r) => r.status === 200 && r.json('id') === shiftId });
+  check(clockOut(outId, shiftId), { 'clock-out replay after commit': (r) => r.status === 200 && r.json('id') === shiftId });
   replays.add(2);
 }
 

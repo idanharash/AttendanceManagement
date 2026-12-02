@@ -74,7 +74,26 @@ describe('ClockPage', () => {
     expect(await screen.findByText('Clocked out at 2026-03-29 06:00 UTC+02:00. Worked 7 h 00 min.')).toBeInTheDocument();
     const [first, second] = requestIds(api, CLOCK_OUT);
     expect(second).toBe(first);
+    expect(api.callsTo(CLOCK_OUT).map((c) => c.body?.expectedShiftId)).toEqual([openShift().id, openShift().id]);
     expect(loadPending(owner(me))).toBeUndefined();
+  });
+
+  it('a clock-out retried after a refresh still names the shift it was started for, and a 409 ends it', async () => {
+    const user = userEvent.setup();
+    savePending(owner(me), { operation: 'clock-out', requestId: 'req-1', expectedShiftId: 'shift-shown-before' });
+    const api = fakeApi({
+      [CURRENT]: [() => json(200, openShift({ id: 'newer-shift' })), () => json(200, openShift({ id: 'newer-shift' }))],
+      [CLOCK_OUT]: () => problem(409, 'shift_changed'),
+    });
+    render(<ClockPage me={me} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Retry' }));
+
+    await waitFor(() => expect(api.callsTo(CLOCK_OUT)).toHaveLength(1));
+    expect(api.callsTo(CLOCK_OUT)[0]?.body).toEqual({ requestId: 'req-1', expectedShiftId: 'shift-shown-before' });
+    await waitFor(() => expect(loadPending(owner(me))).toBeUndefined());
+    await waitFor(() => expect(api.callsTo(CURRENT)).toHaveLength(2)); // reloaded from the server
+    expect(await screen.findByRole('button', { name: 'Clock out' })).toBeEnabled();
   });
 
   it('after a refresh shows the unresolved operation and does not resend it by itself', async () => {
