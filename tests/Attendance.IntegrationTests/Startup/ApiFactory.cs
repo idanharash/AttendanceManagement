@@ -12,7 +12,8 @@ namespace Attendance.IntegrationTests.Startup;
 public sealed class ApiFactory(
     string? connectionString,
     IReadOnlyDictionary<string, string?>? settings = null,
-    ILoggerProvider? logs = null) : WebApplicationFactory<Program>
+    ILoggerProvider? logs = null,
+    string environment = "Testing") : WebApplicationFactory<Program>
 {
     public const string PlaceholderConnectionString = "Server=unused;Database=unused;";
     public const string IpGeolocationKey = "test-ipgeolocation-key";
@@ -20,7 +21,7 @@ public sealed class ApiFactory(
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        builder.UseEnvironment("Testing");
+        builder.UseEnvironment(environment);
         builder.UseSetting("ConnectionStrings:Attendance", connectionString);
         builder.UseSetting("TimeProviders:IpGeolocation:ApiKey", IpGeolocationKey);
         builder.UseSetting("TimeProviders:TimeZoneDb:ApiKey", TimeZoneDbKey);

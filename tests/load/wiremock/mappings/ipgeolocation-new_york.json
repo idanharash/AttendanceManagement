@@ -1,0 +1,30 @@
+{
+  "name": "ipgeolocation America/New_York",
+  "request": {
+    "method": "GET",
+    "urlPath": "/v3/timezone",
+    "queryParameters": {
+      "apiKey": {
+        "equalTo": "loadtest-ipgeolocation-key"
+      },
+      "tz": {
+        "equalTo": "America/New_York"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"time_zone\":{\"name\":\"America/New_York\",\"offset_with_dst\":-5,\"current_time_unix\":{{now format='unix'}} }}",
+    "transformers": [
+      "response-template"
+    ],
+    "delayDistribution": {
+      "type": "lognormal",
+      "median": 80,
+      "sigma": 0.4
+    }
+  }
+}

@@ -9,6 +9,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
 namespace Attendance.Infrastructure;
@@ -46,10 +48,13 @@ public static class DependencyInjection
         services.AddOptions<TimeProvidersOptions>()
             .Bind(configuration.GetSection(TimeProvidersOptions.Section))
             .ValidateOnStart();
-        services.AddSingleton<IValidateOptions<TimeProvidersOptions>, TimeProvidersOptionsValidator>();
+        services.AddSingleton<IValidateOptions<TimeProvidersOptions>>(sp =>
+            new TimeProvidersOptionsValidator(allowLoopbackHttp: !sp.GetRequiredService<IHostEnvironment>().IsProduction()));
 
         services.AddMetrics();
+        services.TryAddSingleton(TimeProvider.System); // health-check bookkeeping only, never attendance timestamps
         services.AddSingleton<TimeProviderMetrics>();
+        services.AddSingleton<TimeProviderStatus>();
         AddProviderAdapter<IpGeolocationAdapter>(services, o => o.IpGeolocation);
         AddProviderAdapter<TimeZoneDbAdapter>(services, o => o.TimeZoneDb);
         services.AddScoped<IExternalTimeProvider, FallbackTimeProvider>();

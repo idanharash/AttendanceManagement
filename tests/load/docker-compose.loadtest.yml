@@ -1,0 +1,35 @@
+# Load-test environment only. Its own Compose project, so `down -v` never touches the development database.
+# Started and removed by run-loadtest.ps1; the SQL Server password is generated per run and never stored.
+name: attendance-loadtest
+
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-CU28-ubuntu-22.04
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${LOADTEST_SA_PASSWORD:?run tests/load/run-loadtest.ps1}
+    ports:
+      - "127.0.0.1:14334:1433"
+    healthcheck:
+      test: ["CMD-SHELL", "SQLCMDPASSWORD=\"$$MSSQL_SA_PASSWORD\" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -Q 'SELECT 1' -b -o /dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 15s
+
+  # Stands in for both time providers (fixed per-zone offsets, current time via response templating, ~80 ms latency).
+  wiremock:
+    image: wiremock/wiremock:3.13.2
+    command: ["--disable-banner", "--container-threads", "200"]
+    ports:
+      - "127.0.0.1:8089:8080"
+    volumes:
+      - ./wiremock:/home/wiremock:ro
+
+  k6:
+    image: grafana/k6:1.8.3
+    profiles: [k6]
+    volumes:
+      - ./k6:/scripts:ro
+      - ./results:/results

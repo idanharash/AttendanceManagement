@@ -6,7 +6,7 @@ Every Clock In / Clock Out timestamp must come from an external time API, never 
 Design source of truth: [DECISIONS.md](DECISIONS.md). Working notes: [docs/ai-workflow/](docs/ai-workflow/).
 
 ## Stack
-.NET 10 (ASP.NET Core, EF Core), SQL Server, React. xUnit v3 on Microsoft.Testing.Platform, Testcontainers, k6.
+.NET 10 (ASP.NET Core, EF Core), SQL Server, React. xUnit v3 on Microsoft.Testing.Platform, Testcontainers, k6. CI: GitHub Actions (`.github/workflows/ci.yml`: build and all tests, no load test).
 
 ## Layout and dependency direction
 ```
@@ -29,6 +29,7 @@ tests/Attendance.IntegrationTests  real API in memory (WebApplicationFactory), r
 - **Concurrency:** call the time provider before touching the database; rely on unique indexes, check constraints and `rowversion`; one `SaveChanges` per operation, explicit transactions only when needed.
 - **Idempotency:** look up the request ID before calling the time provider, so a replay works even when both providers are down.
 - No business rules that the assignment does not define (for example, no maximum shift duration).
+- Logs and metrics: never log bodies, cookies, credentials or keys; never use `TenantId`/`UserId` as metric tags (log scope only).
 - Never commit secrets: `.env`, user-secrets and the time provider API keys stay outside Git. Provider request URLs carry the key: never log a URL, response body or HttpRequestException of a time provider.
 
 ## Commands
@@ -41,6 +42,8 @@ npm ci --prefix src/Attendance.Web          # web dependencies (exact versions, 
 npm run dev --prefix src/Attendance.Web     # http://localhost:5173, proxies /api to the API
 npm test --prefix src/Attendance.Web        # Vitest
 npm run build --prefix src/Attendance.Web   # type check + build into src/Attendance.Api/wwwroot (not committed)
+./tests/load/run-loadtest.ps1               # load test (k6 + WireMock + own SQL Server container), ~6 min; not in CI
+docker compose --profile observability up -d   # optional Aspire dashboard for OTLP metrics
 ```
 
 ## Web UI rules

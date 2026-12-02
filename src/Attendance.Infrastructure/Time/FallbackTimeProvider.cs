@@ -19,18 +19,21 @@ internal sealed partial class FallbackTimeProvider : IExternalTimeProvider
     private readonly ITimeProviderAdapter[] _chain;
     private readonly TimeSpan _attemptTimeout;
     private readonly TimeProviderMetrics _metrics;
+    private readonly TimeProviderStatus _status;
     private readonly ILogger<FallbackTimeProvider> _logger;
 
     public FallbackTimeProvider(
         IEnumerable<ITimeProviderAdapter> adapters,
         IOptions<TimeProvidersOptions> options,
         TimeProviderMetrics metrics,
+        TimeProviderStatus status,
         ILogger<FallbackTimeProvider> logger)
     {
         var byName = adapters.ToDictionary(a => a.Name, StringComparer.OrdinalIgnoreCase);
         _chain = options.Value.EnabledProviders.Select(name => byName[name]).ToArray();
         _attemptTimeout = options.Value.AttemptTimeout;
         _metrics = metrics;
+        _status = status;
         _logger = logger;
     }
 
@@ -47,13 +50,13 @@ internal sealed partial class FallbackTimeProvider : IExternalTimeProvider
             try
             {
                 var reading = await provider.GetCurrentTimeAsync(timeZoneId, attempt.Token);
-                _metrics.Record(provider.Name, TimeProviderMetrics.Success, Stopwatch.GetElapsedTime(started));
+                Record(provider.Name, TimeProviderMetrics.Success, started);
                 return reading;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 // The caller gave up (request aborted, shutdown): not a provider failure, do not fall back.
-                _metrics.Record(provider.Name, TimeProviderMetrics.Cancelled, Stopwatch.GetElapsedTime(started));
+                Record(provider.Name, TimeProviderMetrics.Cancelled, started);
                 throw;
             }
             catch (OperationCanceledException)
@@ -73,11 +76,17 @@ internal sealed partial class FallbackTimeProvider : IExternalTimeProvider
                 LogInvalidResponse(provider.Name, ex.Message);
             }
 
-            _metrics.Record(provider.Name, outcome, Stopwatch.GetElapsedTime(started));
+            Record(provider.Name, outcome, started);
         }
 
         LogAllFailed(timeZoneId, _chain.Length);
         return IExternalTimeProvider.TimeUnavailable;
+    }
+
+    private void Record(string provider, string outcome, long started)
+    {
+        _metrics.Record(provider, outcome, Stopwatch.GetElapsedTime(started));
+        _status.Record(provider, outcome);
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Time provider {Provider} did not answer within {Timeout}.")]
@@ -94,7 +103,7 @@ internal sealed partial class FallbackTimeProvider : IExternalTimeProvider
 }
 
 /// <summary>Meter "Attendance.TimeProviders": attempts per provider and outcome, and attempt duration.</summary>
-internal sealed class TimeProviderMetrics
+public sealed class TimeProviderMetrics
 {
     public const string MeterName = "Attendance.TimeProviders";
     public const string Success = "success", Timeout = "timeout", Error = "error", Invalid = "invalid", Cancelled = "cancelled";

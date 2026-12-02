@@ -52,8 +52,11 @@ public static class TimeProviderNames
 /// <summary>
 /// Startup validation. Every enabled provider needs an HTTPS base URL and an API key; a disabled provider needs
 /// nothing. Messages name the setting, never its value.
+/// <paramref name="allowLoopbackHttp"/> (every environment except Production) also accepts <c>http://</c> for a
+/// loopback host, so a local stub (WireMock in the load test) can stand in for a provider. Production always
+/// requires HTTPS.
 /// </summary>
-internal sealed class TimeProvidersOptionsValidator : IValidateOptions<TimeProvidersOptions>
+internal sealed class TimeProvidersOptionsValidator(bool allowLoopbackHttp) : IValidateOptions<TimeProvidersOptions>
 {
     private const string Prefix = TimeProvidersOptions.Section + ":";
     private static readonly TimeSpan MaxAttemptTimeout = TimeSpan.FromSeconds(30);
@@ -85,12 +88,16 @@ internal sealed class TimeProvidersOptionsValidator : IValidateOptions<TimeProvi
                 continue; // already reported as an unknown provider
 
             var setting = Prefix + (ReferenceEquals(api, options.IpGeolocation) ? TimeProviderNames.IpGeolocation : TimeProviderNames.TimeZoneDb);
-            if (api.BaseUrl is not { IsAbsoluteUri: true } url || url.Scheme != Uri.UriSchemeHttps)
-                failures.Add($"{setting}:BaseUrl must be an absolute HTTPS URL.");
+            if (api.BaseUrl is not { IsAbsoluteUri: true } url || !(url.Scheme == Uri.UriSchemeHttps || IsAllowedLoopbackHttp(url)))
+                failures.Add(allowLoopbackHttp
+                    ? $"{setting}:BaseUrl must be an absolute HTTPS URL (HTTP is allowed only for a loopback host outside Production)."
+                    : $"{setting}:BaseUrl must be an absolute HTTPS URL.");
             if (string.IsNullOrWhiteSpace(api.ApiKey))
                 failures.Add($"{setting}:ApiKey is required because this time provider is enabled.");
         }
 
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
     }
+
+    private bool IsAllowedLoopbackHttp(Uri url) => allowLoopbackHttp && url.Scheme == Uri.UriSchemeHttp && url.IsLoopback;
 }

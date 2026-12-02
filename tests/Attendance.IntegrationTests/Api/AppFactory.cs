@@ -25,6 +25,9 @@ public sealed class AppFactory(SqlServerFixture db, Action<IServiceCollection>? 
 
     public TestTimeProvider Time { get; } = new();
 
+    /// <summary>Sign-in attempts per IP and minute. Tests sign in often from one address, so the default is high.</summary>
+    public int LoginPermitLimit { get; init; } = 100_000;
+
     /// <summary>Optional web root (the built React app); by default the API project's wwwroot, absent in tests.</summary>
     public string? WebRoot { get; init; }
 
@@ -37,6 +40,7 @@ public sealed class AppFactory(SqlServerFixture db, Action<IServiceCollection>? 
         builder.UseSetting("TimeProviders:IpGeolocation:ApiKey", "test-ipgeolocation-key");
         builder.UseSetting("TimeProviders:TimeZoneDb:ApiKey", "test-timezonedb-key");
         builder.UseSetting("Session:SecurityStampValidationInterval", "00:00:00");
+        builder.UseSetting("RateLimiting:Login:PermitLimit", LoginPermitLimit.ToString(System.Globalization.CultureInfo.InvariantCulture));
         builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<IExternalTimeProvider>();

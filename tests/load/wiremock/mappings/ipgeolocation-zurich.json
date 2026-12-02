@@ -1,0 +1,30 @@
+{
+  "name": "ipgeolocation Europe/Zurich",
+  "request": {
+    "method": "GET",
+    "urlPath": "/v3/timezone",
+    "queryParameters": {
+      "apiKey": {
+        "equalTo": "loadtest-ipgeolocation-key"
+      },
+      "tz": {
+        "equalTo": "Europe/Zurich"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"time_zone\":{\"name\":\"Europe/Zurich\",\"offset_with_dst\":1,\"current_time_unix\":{{now format='unix'}} }}",
+    "transformers": [
+      "response-template"
+    ],
+    "delayDistribution": {
+      "type": "lognormal",
+      "median": 80,
+      "sigma": 0.4
+    }
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "name": "timezonedb America/New_York",
+  "request": {
+    "method": "GET",
+    "urlPath": "/v2.1/get-time-zone",
+    "queryParameters": {
+      "key": {
+        "equalTo": "loadtest-timezonedb-key"
+      },
+      "format": {
+        "equalTo": "json"
+      },
+      "by": {
+        "equalTo": "zone"
+      },
+      "zone": {
+        "equalTo": "America/New_York"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"status\":\"OK\",\"zoneName\":\"America/New_York\",\"gmtOffset\":-18000,\"timestamp\":{{math (now format='unix') '+' -18000}} }",
+    "transformers": [
+      "response-template"
+    ],
+    "delayDistribution": {
+      "type": "lognormal",
+      "median": 80,
+      "sigma": 0.4
+    }
+  }
+}

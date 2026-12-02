@@ -1,0 +1,36 @@
+{
+  "name": "timezonedb Europe/Zurich",
+  "request": {
+    "method": "GET",
+    "urlPath": "/v2.1/get-time-zone",
+    "queryParameters": {
+      "key": {
+        "equalTo": "loadtest-timezonedb-key"
+      },
+      "format": {
+        "equalTo": "json"
+      },
+      "by": {
+        "equalTo": "zone"
+      },
+      "zone": {
+        "equalTo": "Europe/Zurich"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"status\":\"OK\",\"zoneName\":\"Europe/Zurich\",\"gmtOffset\":3600,\"timestamp\":{{math (now format='unix') '+' 3600}} }",
+    "transformers": [
+      "response-template"
+    ],
+    "delayDistribution": {
+      "type": "lognormal",
+      "median": 80,
+      "sigma": 0.4
+    }
+  }
+}

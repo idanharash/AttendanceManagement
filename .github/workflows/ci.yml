@@ -1,0 +1,66 @@
+# Build and test on every push and pull request to main. The load test (tests/load) is not part of CI:
+# it needs ~6 minutes on a dedicated machine and its latency depends on the host (see docs/load-test/report.md).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (build, unit and integration tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Restore
+        run: dotnet restore
+
+      # Warnings are errors (Directory.Build.props), including the banned server clock in Domain and Application.
+      - name: Build
+        run: dotnet build --configuration Release --no-restore
+
+      # Integration tests start SQL Server through Testcontainers on the runner's Docker.
+      # The live time provider tests skip themselves: CI has no provider API keys.
+      - name: Test
+        run: dotnet test --configuration Release --no-build
+
+  web:
+    name: Web UI (tests, type check, build)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: src/Attendance.Web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: src/Attendance.Web/package-lock.json
+
+      - name: Install (exact versions from the lock file)
+        run: npm ci
+
+      - name: Test
+        run: npm test
+
+      - name: Type check and build
+        run: npm run build

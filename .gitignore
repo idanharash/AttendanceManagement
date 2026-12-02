@@ -33,3 +33,6 @@ Thumbs.db
 
 # Built React app (npm run build in src/Attendance.Web)
 src/Attendance.Api/wwwroot/
+
+# Load-test output (tests/load/run-loadtest.ps1)
+tests/load/results/

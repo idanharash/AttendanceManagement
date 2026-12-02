@@ -5,7 +5,7 @@ namespace Attendance.UnitTests.Time;
 
 public sealed class TimeProvidersOptionsTests
 {
-    private static readonly TimeProvidersOptionsValidator Validator = new();
+    private static readonly TimeProvidersOptionsValidator Validator = new(allowLoopbackHttp: false);
 
     [Fact]
     public void Both_providers_configured_is_valid() =>
@@ -53,5 +53,22 @@ public sealed class TimeProvidersOptionsTests
         Assert.Contains(expected, result.FailureMessage);
         Assert.DoesNotContain(IpGeolocationKey, result.FailureMessage);
         Assert.DoesNotContain(TimeZoneDbKey, result.FailureMessage);
+    }
+
+    [Theory]
+    [InlineData("http://localhost:8089/", false, true)]
+    [InlineData("http://127.0.0.1:8089/", false, true)]
+    [InlineData("http://[::1]:8089/", false, true)]
+    [InlineData("http://wiremock.internal:8089/", false, false)]
+    [InlineData("http://localhost:8089/", true, false)]
+    [InlineData("https://localhost:8443/", true, true)]
+    public void Http_is_accepted_only_for_a_loopback_host_outside_production(string url, bool production, bool valid)
+    {
+        var options = Options();
+        options.IpGeolocation.BaseUrl = new Uri(url);
+
+        var result = new TimeProvidersOptionsValidator(allowLoopbackHttp: !production).Validate(null, options);
+
+        Assert.Equal(valid, result.Succeeded);
     }
 }

@@ -114,6 +114,33 @@ Status: implemented through **Phase 5** (skeleton, configuration, server-clock g
   - **401** returns to the login screen and keeps the operation; when the same user signs in again it is shown with Retry and Discard. **Sign out** removes the signed-in user's own unresolved operations (an explicit end of the session; the server state is unaffected).
   - `sessionStorage` is per tab and is cleared when the tab closes; if it is unavailable, operations still work but cannot be resumed after a refresh.
 
+## 5b. Operations: logs, metrics, health, rate limiting, load test (Phase 6)
+- **Logs:** one JSON object per line on the console outside Development (`Logging:Console:FormatterName`; Development keeps the readable format). Every entry carries `TraceId` and `SpanId`; requests of signed-in users add `TenantId` and `UserId` (IDs only, never names or emails). One request log line per request with method, path, status and duration only.
+  - *Never logged:* request or response bodies, query strings, headers, cookies, passwords, CSRF tokens, API keys, and (since Phase 3) a time provider's URL, body or `HttpRequestException`.
+  - *Why the console:* the platform (container runtime, log agent) collects stdout; the app needs no log shipping of its own.
+- **Metrics:** OpenTelemetry, exported over OTLP only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (nothing is collected or sent otherwise). ASP.NET Core, Kestrel, rate limiting, HttpClient and runtime meters, plus:
+  - `attendance.operations{operation, outcome}`: `operation` is `clock_in`/`clock_out`, `outcome` is `created`, `replayed` or the error code (`confirmation_required`, `time_unavailable`, ...).
+  - `time_provider.requests` and `time_provider.duration{provider, outcome}` (Phase 3).
+  - *Low cardinality:* tags come from fixed sets. `TenantId`, `UserId`, request IDs and paths with IDs are never metric tags; per-tenant questions are answered from the logs.
+  - Locally, `docker compose --profile observability up -d` starts the Aspire dashboard (ports bound to 127.0.0.1, anonymous access, local use only).
+- **Health:** `/health/live` (the process answers) and `/health/ready`:
+  - `database`: can the API connect? Failure → `Unhealthy`, HTTP 503 (the instance cannot serve anything useful).
+  - `time-providers`: the latest outcome of each provider from **real** clock-in/out calls. It never calls a provider, so probes spend no provider quota. A provider is `unknown` before its first call and when its latest call is older than 10 minutes; a recent failure → `Degraded`, still HTTP 200. *Why not 503:* during a provider outage sign-in, current status, my shifts, reports and employee management keep working and clock requests answer 503 themselves; taking the instance out of the load balancer would turn a partial outage into a full one.
+  - The response lists each check's status, description and data, never exception details or connection strings.
+- **Login rate limiting:** 10 attempts per minute per client IP address (fixed window, no queue), then 429 with `Retry-After`. Only `POST /api/auth/login` is limited. Settings `RateLimiting:Login:PermitLimit` and `Window`.
+  - *Limits of IP-based limiting:* users behind one shared address (a corporate NAT or proxy) share the budget, so legitimate users can be blocked together; a distributed attack from many addresses stays under the limit. It slows down password guessing from one source; it does **not** solve the account-lockout problem (section 8).
+  - *Behind a reverse proxy* the client address must come from forwarded headers of trusted proxies only (deployment configuration, Phase 7); otherwise every user shares the proxy's address.
+  - *Production improvement:* combine per-IP limits with per-account limits (attempts per email across all addresses) and progressive delays, so neither a shared address nor a distributed attack defeats the limit.
+- **HSTS** outside Development (the API already requires HTTPS).
+- **Provider URLs:** HTTPS only. Plain HTTP is accepted only for a loopback host (`localhost`, `127.0.0.1`, `[::1]`) and only outside Production, for local stubs such as the load test's WireMock. Production rejects HTTP at startup even for loopback.
+- **Load test** (`tests/load`, report in `docs/load-test/report.md`): k6 against the real API (Release build) and a dedicated SQL Server container; WireMock stands in for both time providers.
+  - Steady: 40 virtual users for 3 minutes (36 employees clocking in and out with think time and sequential replays, 4 admins reading reports). Contention: bursts of 10 parallel requests per employee with the same and with different request IDs. Both: no 5xx, every functional check passes.
+  - *Latency target:* p95 under 500 ms, enforced for the steady load only. It was first set for both scenarios, without a prior benchmark, capacity analysis or business requirement. Contention missed it in all three runs (671, 832, 904 ms) while every answer and every invariant was correct; the cause is queueing of ~100 simultaneous requests on a shared 4-core laptop. Decision (user, Phase 6 review): contention is a correctness and data-integrity test; its latency is measured and reported, not enforced. The workload stays as it is, and there is no performance tuning without profiling evidence. The original target and all results stay in the report.
+  - Afterwards: database invariants (at most one open shift per employee, no duplicate request IDs, no clock-out before clock-in, no overlap, no cross-tenant row) and WireMock request counts.
+  - *Provider calls:* a replay after the commit must not call the provider (steady: calls = created operations, exactly). Parallel requests with the same request ID may each call the provider before the first commit; that is accepted by design (section 5), so contention only bounds the count (at least one call per created operation, at most one per request).
+  - *What it shows:* how this application behaves under the tested load on the tested machine. It says nothing about the real providers' latency, rate limits or capacity.
+- **CI** (`.github/workflows/ci.yml`, GitHub Actions on push and pull request to `main`): backend restore, Release build (warnings are errors) and all tests, including the integration tests against SQL Server through Testcontainers; web `npm ci`, Vitest, type check and build. The load test is not in CI: it takes about 6 minutes and its latency depends on the host, so a shared runner would make the threshold noisy. The live provider tests skip themselves (no API keys in CI).
+
 ## 6. Edge cases
 | Case | Handling |
 |---|---|
@@ -166,7 +193,7 @@ Payroll, vacations, manual attendance corrections, tenant self-service managemen
 - Report and "my shifts" ranges are limited to 366 days and are not paged.
 - **Web UI:** an unresolved operation lives in `sessionStorage`, so it is per tab and lost when the tab is closed (the server state stays correct; the user sees it on the next load). The UI is English only and has no automated browser end-to-end tests (checked manually per phase; Vitest covers the client logic).
 - A change to a tenant's time zone reaches existing sessions at the next session revalidation (within 1 minute). No feature changes it today.
-- Account lockout lets someone who knows an email lock that user out for 15 minutes. Per-IP rate limiting on login belongs in production hardening.
+- Account lockout lets someone who knows an email lock that user out for 15 minutes. The per-IP login rate limit (section 5b) slows this down from one address but does not prevent it: a distributed attack stays under the limit, and users behind one shared address can be rate limited together. Combined per-IP and per-account limiting is a production improvement (section 9).
 - TimeZoneDB's free tier is for non-commercial use and limited to 1 request/second; production needs a paid plan or another fallback. ipgeolocation.io's free plan allows 1,000 requests/day.
 - Provider responses are checked for consistency, not accuracy (see section 4).
 - The provider must return the zone name exactly as requested. A tenant configured with an alias (for example `Asia/Calcutta` instead of `Asia/Kolkata`) may be answered with the canonical name and rejected; tenant zones should use canonical IANA names.
@@ -178,3 +205,4 @@ Written in Phase 7: what is still missing for paying customers, and what is alre
 Production improvements identified so far:
 - **Request-ID table (full fix for the cross-operation race in section 8):** a `RequestIds` table with a unique key on `(TenantId, EmployeeId, RequestId)` and the operation type. The request ID must be registered in the same `SaveChanges` (one transaction) as the attendance change, so the database refuses any second use of an ID, whatever the operation, and a replay is answered from that table.
 - **Time providers (section 4):** retries, a circuit breaker, caching, parallel provider calls, paid plans.
+- **Login protection (section 5b):** per-account limits in addition to per-IP limits, progressive delays, and forwarded-header configuration for the real client address behind a proxy.

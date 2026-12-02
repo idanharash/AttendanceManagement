@@ -18,5 +18,18 @@ services:
       retries: 12
       start_period: 20s
 
+  # Optional, local only: docker compose --profile observability up -d
+  # Then run the API with OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317 and open http://localhost:18888.
+  # Anonymous access is acceptable only because both ports are bound to this machine.
+  aspire-dashboard:
+    image: mcr.microsoft.com/dotnet/aspire-dashboard:13.6.5
+    container_name: attendance-aspire-dashboard
+    profiles: [observability]
+    environment:
+      ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS: "true"
+    ports:
+      - "127.0.0.1:18888:18888"   # dashboard UI
+      - "127.0.0.1:4317:18889"    # OTLP/gRPC
+
 volumes:
   sqlserver-data:

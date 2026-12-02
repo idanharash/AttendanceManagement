@@ -2,6 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { App, SESSION_ENDED } from './App';
+import { TOO_MANY_ATTEMPTS } from './pages/LoginPage';
 import { loadPending, savePending } from './pendingOperations';
 import { fakeApi, json, noContent, openShift, owner, problem, ZURICH_EMPLOYEE as me } from './test/fakeApi';
 
@@ -26,6 +27,24 @@ describe('App', () => {
 
     expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
     expect(screen.queryByText(SESSION_ENDED)).not.toBeInTheDocument();
+  });
+
+  it('tells the user to wait when sign-in is rate limited', async () => {
+    const user = userEvent.setup();
+    fakeApi({
+      'GET /api/auth/csrf': csrf,
+      'GET /api/auth/me': () => problem(401),
+      'POST /api/auth/login': [() => problem(401), () => problem(429)],
+    });
+    render(<App />);
+    await screen.findByRole('button', { name: 'Sign in' });
+
+    await signIn(user, me.email);
+    expect(await screen.findByText('Invalid email or password.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByText(TOO_MANY_ATTEMPTS)).toBeInTheDocument();
+    expect(screen.queryByText('Invalid email or password.')).not.toBeInTheDocument();
   });
 
   it('on 401 returns to login, keeps the unresolved operation, and resumes it for the same user', async () => {

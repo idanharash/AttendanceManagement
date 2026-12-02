@@ -1,6 +1,15 @@
 import { useState, type FormEvent } from 'react';
 import { api } from '../api';
 
+export const TOO_MANY_ATTEMPTS = 'Too many sign-in attempts. Wait a minute and try again.';
+
+function loginError(status: number): string {
+  if (status === 0) return 'The server could not be reached.';
+  if (status === 429) return TOO_MANY_ATTEMPTS;
+  if (status >= 500) return 'The server is not available. Try again later.';
+  return 'Invalid email or password.';
+}
+
 interface Props {
   notice?: string;
   onSignedIn: () => Promise<void>;
@@ -24,7 +33,7 @@ export function LoginPage({ notice, onSignedIn }: Props) {
       setPassword('');
       await onSignedIn();
     } else {
-      setError(response.status === 0 ? 'The server could not be reached.' : 'Invalid email or password.');
+      setError(loginError(response.status));
     }
     setBusy(false);
   }

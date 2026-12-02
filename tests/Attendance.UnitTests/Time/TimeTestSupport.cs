@@ -40,10 +40,13 @@ internal static class TimeTestSupport
         return new(new HttpClient(handler) { BaseAddress = options.TimeZoneDb.BaseUrl }, Microsoft.Extensions.Options.Options.Create(options));
     }
 
-    public static FallbackTimeProvider Fallback(TimeProvidersOptions options, CaptureLogger<FallbackTimeProvider> logger, params ITimeProviderAdapter[] adapters)
+    public static FallbackTimeProvider Fallback(TimeProvidersOptions options, CaptureLogger<FallbackTimeProvider> logger, params ITimeProviderAdapter[] adapters) =>
+        Fallback(options, logger, new TimeProviderStatus(TimeProvider.System), adapters);
+
+    public static FallbackTimeProvider Fallback(TimeProvidersOptions options, CaptureLogger<FallbackTimeProvider> logger, TimeProviderStatus status, params ITimeProviderAdapter[] adapters)
     {
         var meters = new ServiceCollection().AddMetrics().BuildServiceProvider().GetRequiredService<IMeterFactory>();
-        return new(adapters, Microsoft.Extensions.Options.Options.Create(options), new TimeProviderMetrics(meters), logger);
+        return new(adapters, Microsoft.Extensions.Options.Options.Create(options), new TimeProviderMetrics(meters), status, logger);
     }
 
     public static HttpResponseMessage Json(string body, HttpStatusCode status = HttpStatusCode.OK) =>

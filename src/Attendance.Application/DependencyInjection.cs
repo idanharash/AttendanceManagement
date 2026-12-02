@@ -10,6 +10,7 @@ public static class DependencyInjection
     {
         services.AddScoped<EmployeeService>();
         services.AddScoped<AttendanceService>();
+        services.AddSingleton<AttendanceMetrics>();
         services.AddScoped<AttendanceQueries>();
         return services;
     }

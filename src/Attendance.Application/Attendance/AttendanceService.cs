@@ -14,7 +14,7 @@ namespace Attendance.Application.Attendance;
 /// Before any refusal the request ID is looked up again, so a concurrent request with the same ID that has just
 /// been saved is returned as a replay instead of an error.
 /// </summary>
-public sealed class AttendanceService(IShiftRepository shifts, IExternalTimeProvider time, ICurrentTenant currentTenant)
+public sealed class AttendanceService(IShiftRepository shifts, IExternalTimeProvider time, ICurrentTenant currentTenant, AttendanceMetrics metrics)
 {
     public static readonly Error RequestIdRequired = Error.Validation("request_id_required", "A request ID is required.",
         new Dictionary<string, string[]> { ["requestId"] = ["A non-empty request ID is required."] });
@@ -45,6 +45,20 @@ public sealed class AttendanceService(IShiftRepository shifts, IExternalTimeProv
         await shifts.GetOpenShiftAsync(employeeId, cancellationToken) is { } open ? ShiftView.From(open, Zone()) : null;
 
     public async Task<Result<ShiftView>> ClockInAsync(Guid employeeId, Guid requestId, Guid? closeOpenShiftId, CancellationToken cancellationToken)
+    {
+        var outcome = await ClockInCoreAsync(employeeId, requestId, closeOpenShiftId, cancellationToken);
+        metrics.Record(AttendanceMetrics.ClockIn, outcome.Result, outcome.Replayed);
+        return outcome.Result;
+    }
+
+    public async Task<Result<ShiftView>> ClockOutAsync(Guid employeeId, Guid requestId, CancellationToken cancellationToken)
+    {
+        var outcome = await ClockOutCoreAsync(employeeId, requestId, cancellationToken);
+        metrics.Record(AttendanceMetrics.ClockOut, outcome.Result, outcome.Replayed);
+        return outcome.Result;
+    }
+
+    private async Task<Outcome> ClockInCoreAsync(Guid employeeId, Guid requestId, Guid? closeOpenShiftId, CancellationToken cancellationToken)
     {
         if (requestId == Guid.Empty)
             return RequestIdRequired;
@@ -77,7 +91,7 @@ public sealed class AttendanceService(IShiftRepository shifts, IExternalTimeProv
         };
     }
 
-    public async Task<Result<ShiftView>> ClockOutAsync(Guid employeeId, Guid requestId, CancellationToken cancellationToken)
+    private async Task<Outcome> ClockOutCoreAsync(Guid employeeId, Guid requestId, CancellationToken cancellationToken)
     {
         if (requestId == Guid.Empty)
             return RequestIdRequired;
@@ -112,13 +126,13 @@ public sealed class AttendanceService(IShiftRepository shifts, IExternalTimeProv
     }
 
     /// <summary>A stored request ID: the same operation returns the shift as it is now; the other operation is refused.</summary>
-    private static Result<ShiftView> Replay(Shift existing, Guid requestId, bool isClockIn, TimeZoneInfo zone)
+    private static Outcome Replay(Shift existing, Guid requestId, bool isClockIn, TimeZoneInfo zone)
     {
         var sameOperation = isClockIn ? existing.ClockInRequestId == requestId : existing.ClockOutRequestId == requestId;
-        return sameOperation ? ShiftView.From(existing, zone) : RequestIdUsedForOtherOperation;
+        return sameOperation ? new Outcome(ShiftView.From(existing, zone), Replayed: true) : RequestIdUsedForOtherOperation;
     }
 
-    private async Task<Result<ShiftView>> ReplayOrAsync(
+    private async Task<Outcome> ReplayOrAsync(
         Guid employeeId, Guid requestId, bool isClockIn, TimeZoneInfo zone, Error error, CancellationToken cancellationToken) =>
         await shifts.FindByRequestIdAsync(employeeId, requestId, cancellationToken) is { } existing
             ? Replay(existing, requestId, isClockIn, zone)
@@ -127,6 +141,13 @@ public sealed class AttendanceService(IShiftRepository shifts, IExternalTimeProv
     /// <summary>After a lost clock-in race: ask to confirm the shift that is open now, or report that the state changed.</summary>
     private async Task<Error> CurrentConflictAsync(Guid employeeId, TimeZoneInfo zone, CancellationToken cancellationToken) =>
         await shifts.GetOpenShiftAsync(employeeId, cancellationToken) is { } open ? ConfirmationRequired(open, zone) : ShiftChanged;
+
+    /// <summary>The result of an operation, and whether it was answered from a stored request ID (for metrics).</summary>
+    private readonly record struct Outcome(Result<ShiftView> Result, bool Replayed)
+    {
+        public static implicit operator Outcome(ShiftView shift) => new(shift, Replayed: false);
+        public static implicit operator Outcome(Error error) => new(error, Replayed: false);
+    }
 
     private TimeZoneInfo Zone() => LocalTime.FindZone(Tenant().TimeZoneId);
 

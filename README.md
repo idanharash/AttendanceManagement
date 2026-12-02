@@ -2,7 +2,7 @@
 
 A multi-tenant clock-in / clock-out system. Companies manage their own employees; every attendance timestamp comes from an external time API in the company's time zone.
 
-> Status: Phase 5 (React UI for login, clock in and out, my shifts, employees and the company report). Features are added phase by phase; see [docs/ai-workflow](docs/ai-workflow/).
+> Status: Phase 6 (production readiness: structured logs, metrics, health checks, login rate limiting, CI and a load test). Features are added phase by phase; see [docs/ai-workflow](docs/ai-workflow/).
 
 ## Prerequisites
 - .NET SDK 10.0.100 or later
@@ -68,7 +68,7 @@ The password for all four is `DevelopmentSeed:DemoPassword` in `src/Attendance.A
 | New York Demo Inc (`America/New_York`) | `admin@newyork.example.com` | `employee@newyork.example.com` |
 
 ## API
-All endpoints are under `/api` and need a session, except `GET /api/auth/csrf`, `POST /api/auth/login` and `/health/live`.
+All endpoints are under `/api` and need a session, except `GET /api/auth/csrf`, `POST /api/auth/login`, `/health/live` and `/health/ready`.
 Every POST must send the CSRF token: call `GET /api/auth/csrf` and send the `XSRF-TOKEN` cookie's value in the `X-XSRF-TOKEN` header. Fetch a new token after login and logout. Errors are RFC 9457 problem responses.
 
 | Endpoint | Role | Purpose |
@@ -88,6 +88,20 @@ Every POST must send the CSRF token: call `GET /api/auth/csrf` and send the `XSR
 | `GET /api/reports/attendance?from=&to=&employeeId=` | CompanyAdmin | The company's shifts and worked time per employee (closed shifts only) |
 
 `requestId` is a client-generated GUID, one per operation. Sending the same request again returns the stored shift without calling the time provider, even when the providers are down. Times are returned in UTC and in the company's local time with its offset; query dates are local dates, both inclusive, at most 366 days. If no time provider answers, the API returns 503 and stores nothing: retry with the same `requestId`.
+
+Sign-in is limited to 10 attempts per minute per client IP address; further attempts get 429 with `Retry-After` (see [DECISIONS.md](DECISIONS.md) section 5b for the limits of IP-based limiting).
+
+## Health, logs and metrics
+- `GET /health/live`: 200 while the process runs.
+- `GET /health/ready`: `database` (unreachable → `Unhealthy`, 503) and `time-providers` (from the latest real clock calls, never a probe call: `unknown`, `healthy` or `failed (...)`; a recent failure → `Degraded`, still 200).
+- Logs: JSON lines on the console outside Development, with `TraceId`, and `TenantId`/`UserId` for signed-in requests. No bodies, cookies, passwords or keys.
+- Metrics: exported over OTLP only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. To see them locally in the Aspire dashboard (http://localhost:18888):
+```powershell
+docker compose --profile observability up -d
+```
+```powershell
+$env:OTEL_EXPORTER_OTLP_ENDPOINT = "http://localhost:4317"; dotnet run --project src/Attendance.Api --launch-profile https
+```
 
 ## Database migrations
 `dotnet-ef` is a local tool:
@@ -119,6 +133,16 @@ An opt-in smoke test calls both real time providers with the keys from user-secr
 ```powershell
 $env:ATTENDANCE_LIVE_TIME_PROVIDERS = "1"; dotnet test --project tests/Attendance.IntegrationTests -- --filter-class "*LiveTimeProviderTests"
 ```
+
+### Load test
+k6 against the real API (Release build) with its own SQL Server container and WireMock in place of both time providers; it needs Docker and nothing else. About 6 minutes; the containers are removed at the end, and the development database is not touched:
+```powershell
+./tests/load/run-loadtest.ps1
+```
+Results are written to `tests/load/results` (not committed). The latest report: [docs/load-test/report.md](docs/load-test/report.md). The steady load must keep p95 under 500 ms; the contention bursts check correctness and integrity, and their latency is reported but not enforced (see DECISIONS.md section 5b).
+
+### CI
+GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on every push and pull request to `main`: the backend build and all tests (SQL Server through Testcontainers on the runner's Docker), and the web UI's `npm ci`, tests, type check and build. The load test runs only locally.
 
 ## Documentation
 - [DECISIONS.md](DECISIONS.md): design decisions, alternatives, edge cases, limitations.
