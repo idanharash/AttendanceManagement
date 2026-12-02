@@ -44,11 +44,20 @@ if (app.Environment.IsDevelopment())
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 
+// The built React app (src/Attendance.Web, `npm run build` writes it to wwwroot) is served on the same origin as
+// the API, so the SameSite=Strict session cookie works. Static files are public and served before authentication.
+app.UseStaticFiles();
+
 app.UseAuthentication();
 app.UseAuthorization();
 
 // Liveness: the process is up. No dependency checks (readiness is added with monitoring).
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
 app.MapControllers();
+
+// Unknown /api paths stay API responses (404, or 401 without a session); every other path without a file
+// extension returns the React app, which shows the login screen when there is no session.
+app.MapFallback("/api/{**path}", () => Results.NotFound());
+app.MapFallbackToFile("index.html").AllowAnonymous();
 
 await app.RunAsync();

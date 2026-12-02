@@ -30,3 +30,6 @@ appsettings.*.local.json
 # OS files
 Thumbs.db
 .DS_Store
+
+# Built React app (npm run build in src/Attendance.Web)
+src/Attendance.Api/wwwroot/

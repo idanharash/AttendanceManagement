@@ -25,9 +25,14 @@ public sealed class AppFactory(SqlServerFixture db, Action<IServiceCollection>? 
 
     public TestTimeProvider Time { get; } = new();
 
+    /// <summary>Optional web root (the built React app); by default the API project's wwwroot, absent in tests.</summary>
+    public string? WebRoot { get; init; }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
+        if (WebRoot is not null)
+            builder.UseWebRoot(WebRoot);
         builder.UseSetting("ConnectionStrings:Attendance", db.ConnectionString);
         builder.UseSetting("TimeProviders:IpGeolocation:ApiKey", "test-ipgeolocation-key");
         builder.UseSetting("TimeProviders:TimeZoneDb:ApiKey", "test-timezonedb-key");

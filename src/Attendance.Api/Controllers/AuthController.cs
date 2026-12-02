@@ -65,6 +65,7 @@ public sealed class AuthController(SignInManager<AppUser> signInManager, IAntifo
     [ProducesResponseType<MeResponse>(StatusCodes.Status200OK)]
     public ActionResult<MeResponse> Me() => new MeResponse(
         CurrentUserId,
+        Guid.Parse(User.FindFirstValue(TenantClaimTypes.TenantId) ?? throw new InvalidOperationException("The signed-in user has no tenant claim.")),
         User.FindFirstValue(ClaimTypes.Email) ?? string.Empty,
         User.FindFirstValue(TenantClaimTypes.FullName) ?? string.Empty,
         User.FindFirstValue(ClaimTypes.Role) ?? string.Empty,
@@ -74,4 +75,4 @@ public sealed class AuthController(SignInManager<AppUser> signInManager, IAntifo
 
 public sealed record LoginRequest([Required, MaxLength(256)] string Email, [Required, MaxLength(256)] string Password);
 
-public sealed record MeResponse(Guid Id, string Email, string FullName, string Role, string TenantName, string TimeZoneId);
+public sealed record MeResponse(Guid Id, Guid TenantId, string Email, string FullName, string Role, string TenantName, string TimeZoneId);

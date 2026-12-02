@@ -13,7 +13,8 @@ Design source of truth: [DECISIONS.md](DECISIONS.md). Working notes: [docs/ai-wo
 src/Attendance.Domain          entities and rules; no dependencies
 src/Attendance.Application     use cases, repository interfaces, read models  -> Domain
 src/Attendance.Infrastructure  EF Core, Identity (AppUser), repositories, time providers  -> Application, Domain
-src/Attendance.Api             controllers, auth/CSRF setup, composition root  -> Application, Infrastructure
+src/Attendance.Api             controllers, auth/CSRF setup, composition root; serves the built UI from wwwroot  -> Application, Infrastructure
+src/Attendance.Web             React + TypeScript UI (Vite); talks to /api only through src/api.ts
 tests/Attendance.IntegrationTests  real API in memory (WebApplicationFactory), real SQL Server (Testcontainers)
 ```
 - Domain and Application never reference EF Core, SqlClient or ASP.NET Identity.
@@ -36,7 +37,16 @@ docker compose up -d                 # local SQL Server (needs .env, see .env.ex
 dotnet build                         # warnings are errors
 dotnet test                          # all tests
 dotnet run --project src/Attendance.Api --launch-profile https   # Secure cookies need HTTPS
+npm ci --prefix src/Attendance.Web          # web dependencies (exact versions, lock file)
+npm run dev --prefix src/Attendance.Web     # http://localhost:5173, proxies /api to the API
+npm test --prefix src/Attendance.Web        # Vitest
+npm run build --prefix src/Attendance.Web   # type check + build into src/Attendance.Api/wwwroot (not committed)
 ```
+
+## Web UI rules
+- The backend is the source of truth: re-read attendance state after answers; no polling, no Redux, no router.
+- Clock requests: one `crypto.randomUUID()` per logical operation, stored in `sessionStorage` (`attendance.pending.{tenantId}.{userId}.{operation}`) before sending; Retry reuses it; never resend automatically; never read another user's entry (`src/pendingOperations.ts`, `src/clockOperation.ts`).
+- Show attendance times as the API returns them (company zone, numeric UTC offset); the browser clock is used only to pre-fill date filters.
 
 ## Working agreement
 - Work in phases. Present the phase plan and wait for approval before implementing.

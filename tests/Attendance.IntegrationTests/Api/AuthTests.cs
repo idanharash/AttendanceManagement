@@ -25,6 +25,7 @@ public sealed class AuthTests(SqlServerFixture db) : IAsyncDisposable
         var me = await client.GetJsonAsync<MeDto>("/api/auth/me");
 
         Assert.Equal(tenant.Admin.Id, me.Id);
+        Assert.Equal(tenant.Id, me.TenantId);
         Assert.Equal(tenant.Admin.Email, me.Email);
         Assert.Equal(AppRoles.CompanyAdmin, me.Role);
         Assert.Equal(tenant.Name, me.TenantName);
@@ -136,5 +137,5 @@ public sealed class AuthTests(SqlServerFixture db) : IAsyncDisposable
 
     public ValueTask DisposeAsync() => _app.DisposeAsync();
 
-    private sealed record MeDto(Guid Id, string Email, string FullName, string Role, string TenantName, string TimeZoneId);
+    private sealed record MeDto(Guid Id, Guid TenantId, string Email, string FullName, string Role, string TenantName, string TimeZoneId);
 }

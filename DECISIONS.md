@@ -1,7 +1,7 @@
 # Decisions
 
 Design agreed before implementation; implemented phase by phase. Each section says what was chosen, what else was considered, and why.
-Status: implemented through **Phase 4** (skeleton, configuration, server-clock guard; domain model, schema, tenant isolation, seeding; login, sessions, CSRF, employee management; external time providers; clock in and out, my shifts, company report). The UI is agreed design not yet built.
+Status: implemented through **Phase 5** (skeleton, configuration, server-clock guard; domain model, schema, tenant isolation, seeding; login, sessions, CSRF, employee management; external time providers; clock in and out, my shifts, company report; React UI).
 
 ## 1. Architecture
 - **Layered monolith:** Domain, Application, Infrastructure, Api. Domain and Application do not reference EF Core or ASP.NET Identity.
@@ -78,7 +78,7 @@ Status: implemented through **Phase 4** (skeleton, configuration, server-clock g
 - **Clock skew:** if the provider's clock-out time is earlier than the clock-in, nothing is written and 503 `time_inconsistent` is returned; the client retries as for a provider outage. The check constraint `ClockOutUtc >= ClockInUtc` stays as the final guard and maps to the same error.
 - **My shifts and the report:** `from` and `to` are local dates in the company's time zone, both inclusive. A shift belongs to the local date it started on (an overnight shift appears once). Local midnight is converted with the zone's rules; a midnight that does not exist (DST gap) starts the day at the first valid local time. The range is at most 366 days: a technical bound on the response size, not a business rule; no paging.
   - The report lists every shift (Open, Closed, Incomplete) with the employee's name and email, and per employee the number of shifts by status and the worked time. **Only Closed shifts count towards worked time**; Open and Incomplete shifts are listed but contribute nothing. An `employeeId` of another company returns 404.
-- **Client requirements (agreed in Phase 4, implemented in Phase 5):**
+- **Client requirements (agreed in Phase 4, implemented in Phase 5, see section 5a):**
   - one request ID per logical operation (clock in, clock out, confirmed clock in), generated before the first attempt;
   - no second submission while a request is pending;
   - pending request IDs are kept in `sessionStorage`, keyed by tenant, user and operation, so a browser refresh does not lose them;
@@ -92,6 +92,27 @@ Status: implemented through **Phase 4** (skeleton, configuration, server-clock g
 - **Idempotency:** client-generated `ClockInRequestId` (required) and `ClockOutRequestId` (set only on clock-out), each unique per tenant, employee and operation. The request ID is checked **before** calling the time provider, so a replay succeeds even when both providers are down. A key reused for the other operation returns 422.
 - **Concurrency:** constraints and `rowversion`, not locks. The time provider is called before the database, so no locks are held during HTTP calls. A single `SaveChanges` is the transaction; explicit transactions only where one operation needs more.
 - **Provider clock skew:** check constraint `ClockOutUtc >= ClockInUtc`; violation returns a retryable error. `ClockInSource` and `ClockOutSource` record which provider supplied each timestamp.
+
+## 5a. Web UI (Phase 5)
+- **Stack:** React 19 + TypeScript (strict) built with Vite 6, in `src/Attendance.Web`. No UI library, no router, no state library (no Redux), no polling, no SignalR: four screens and one form each do not need them. Dependencies are pinned to exact versions with a committed `package-lock.json`. Tests: Vitest + React Testing Library (jsdom).
+  - Vite 6 rather than 7: Vite 7 needs Node 20.19+, the development machine has Node 20.15. Vitest 4 rather than 3: Vitest 3 has published advisories (`npm audit`), Vitest 4 has none and still supports Node 20.
+- **Same origin:** the session cookie is `SameSite=Strict` and `Secure`, so the UI and the API share one origin.
+  - *Development:* the Vite dev server (`http://localhost:5173`) proxies `/api` to the API on `https://localhost:7093`. Browsers treat `localhost` as a secure context, so `Secure` cookies work on `http://localhost` (verified in the end-to-end run).
+  - *Built app:* `npm run build` writes the app into the API's `wwwroot` (not committed); the API serves it with `UseStaticFiles`, before authentication. Every path without a file extension falls back to `index.html` (anonymous, so the login screen can load); `/api/...` paths that match no endpoint stay API answers (404, or 401 without a session), never the app. A missing file with an extension is not answered with the app either; like every request that matches no endpoint, it is denied by default without a session.
+- **Navigation:** tabs by role (Clock, My shifts; plus Employees and Report for company admins). A page refresh opens the Clock tab.
+- **The backend is the source of truth.** The clock screen reads `GET /api/attendance/current` when it opens and again after every answer to a clock-in or clock-out (success, conflict, rejection) and after Discard. Nothing is computed from a local copy; there is no live elapsed-time counter (it would need the browser clock).
+- **Times:** shown exactly as the API returns them: the local time in the company's time zone with its numeric UTC offset, for example `2026-03-28 22:00 UTC+01:00` and `2026-03-29 06:00 UTC+02:00` on a DST night. Abbreviations such as CET/CEST are not used: they are ambiguous and depend on the browser's locale data. The browser's time zone is never used to display an attendance time.
+- **Default date filters (browser date):** My shifts and the report open with the current month up to today, in the company's time zone, computed from the browser's clock with `Intl`. This only pre-fills two filter fields that the user can change; it never produces or changes an attendance timestamp. *Alternative rejected:* asking the time provider for "today" on every page view would spend provider quota on a convenience.
+- **One API client module:** sends `X-XSRF-TOKEN` from the `XSRF-TOKEN` cookie on every POST; fetches a new token after login (and right before login, because a token issued to an ended session is no longer valid) and after logout. Any 401 returns to the login screen.
+- **Idempotency in the client (the Phase 4 client requirements):**
+  - A request ID is created with `crypto.randomUUID()` (UUID v4) when the user starts a logical operation: clock in, clock out, or a confirmed clock in (a confirmation is a new operation with a new ID and `closeOpenShiftId`).
+  - **No duplicate submission:** the buttons are disabled while an operation is unresolved, and an in-memory flag, set synchronously on the first click, ignores a second click that arrives before React re-renders the button.
+  - **Stored before sending:** the operation is written to `sessionStorage` before the request leaves, under `attendance.pending.{tenantId}.{userId}.{clock-in|clock-out}`, with `requestId` and, for a confirmed clock-in, `closeOpenShiftId` and the open shift's local start shown in the dialog. `/api/auth/me` returns `tenantId` for this key (added in Phase 5).
+  - **Removed only after a final answer:** 200; 409 (`confirmation_required` opens the dialog; `no_open_shift`, `shift_changed`); 400; 403; 422. **Kept** after a network error, a 5xx (including 503), a refresh while the request is in flight, and a 401.
+  - **No automatic resend.** An unresolved operation (after a failure, or found after a refresh or a new sign-in) is shown with **Retry** and **Discard**. Retry sends the same request ID and the same confirmation details; Discard forgets it and reloads the status from the server. Idempotency prevents a duplicate, but it does not tell whether the user still wants the operation, so the user decides. While an operation is unresolved, no other clock operation can start.
+  - **Never another user's operation:** only the signed-in user's own key (tenant and user from the session) is read. A different user signing in on the same tab does not see, resume or remove it.
+  - **401** returns to the login screen and keeps the operation; when the same user signs in again it is shown with Retry and Discard. **Sign out** removes the signed-in user's own unresolved operations (an explicit end of the session; the server state is unaffected).
+  - `sessionStorage` is per tab and is cleared when the tab closes; if it is unavailable, operations still work but cannot be resumed after a refresh.
 
 ## 6. Edge cases
 | Case | Handling |
@@ -115,6 +136,11 @@ Status: implemented through **Phase 4** (skeleton, configuration, server-clock g
 | Role assignment fails after the user row is written | Same transaction: the user row is rolled back |
 | Admin deactivates an employee who is signed in | Session rejected at the next revalidation (within 1 minute) |
 | Admin tries to deactivate themselves | 409 |
+| Double click on Clock in / Clock out | One request: in-memory flag plus disabled button |
+| Response lost after the server saved the shift; user refreshes | Operation kept in `sessionStorage`; Retry sends the same request ID; the API returns the stored shift (no second shift, no provider call) |
+| Request never reached the server (network down, API stopped) | Operation kept; Retry with the same request ID executes it once |
+| Session expires while an operation is unresolved | Login screen; the operation is kept and offered again to the same user |
+| Another user signs in on the same browser tab | The first user's operation is neither shown nor resumed |
 
 ## 6a. Database setup and seeding
 - One EF Core migration history in Infrastructure; `dotnet-ef` is a local tool (`dotnet tool restore`).
@@ -138,6 +164,7 @@ Payroll, vacations, manual attendance corrections, tenant self-service managemen
   - *Risk:* the Phase 5 client generates a fresh UUID v4 with `crypto.randomUUID()` for each logical operation. UUID v4 has 122 random bits, so an accidental collision is practically impossible. The race additionally needs the same tenant, the same employee, two different operation types and concurrent timing within milliseconds. Only a defective or deliberately non-compliant API client can trigger it, and such a client cannot use it to bypass tenant isolation, reach another employee's shifts, falsify the externally provided timestamps or create a second open shift: the session, the tenant query filter, the external time provider and the database constraints still apply.
   - *Decision:* accepted deliberately. The practical risk is negligible under normal use, and a dedicated request-ID table (section 9) would add complexity out of proportion to that risk and to the assignment's scope. This is an explicit engineering trade-off, not an overlooked bug.
 - Report and "my shifts" ranges are limited to 366 days and are not paged.
+- **Web UI:** an unresolved operation lives in `sessionStorage`, so it is per tab and lost when the tab is closed (the server state stays correct; the user sees it on the next load). The UI is English only and has no automated browser end-to-end tests (checked manually per phase; Vitest covers the client logic).
 - A change to a tenant's time zone reaches existing sessions at the next session revalidation (within 1 minute). No feature changes it today.
 - Account lockout lets someone who knows an email lock that user out for 15 minutes. Per-IP rate limiting on login belongs in production hardening.
 - TimeZoneDB's free tier is for non-commercial use and limited to 1 request/second; production needs a paid plan or another fallback. ipgeolocation.io's free plan allows 1,000 requests/day.

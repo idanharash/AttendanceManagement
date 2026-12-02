@@ -2,11 +2,12 @@
 
 A multi-tenant clock-in / clock-out system. Companies manage their own employees; every attendance timestamp comes from an external time API in the company's time zone.
 
-> Status: Phase 4 (clock in and out, my shifts, company report; the React UI follows in Phase 5). Features are added phase by phase; see [docs/ai-workflow](docs/ai-workflow/).
+> Status: Phase 5 (React UI for login, clock in and out, my shifts, employees and the company report). Features are added phase by phase; see [docs/ai-workflow](docs/ai-workflow/).
 
 ## Prerequisites
 - .NET SDK 10.0.100 or later
 - Docker Desktop (for the local SQL Server)
+- Node.js 20.15 or later with npm (for the web UI)
 
 ## Run locally
 
@@ -41,6 +42,22 @@ A multi-tenant clock-in / clock-out system. Companies manage their own employees
    `GET https://localhost:7093/health/live` returns `Healthy`.
 
 If a required setting is missing, the API stops at startup with a message naming the setting.
+
+### Web UI
+The React app in `src/Attendance.Web` runs on the same origin as the API (the session cookie is `SameSite=Strict`). Install its dependencies once:
+```powershell
+npm ci --prefix src/Attendance.Web
+```
+- **Development** (hot reload): keep the API running and start the dev server, then open `http://localhost:5173`. It proxies `/api` to `https://localhost:7093`.
+  ```powershell
+  npm run dev --prefix src/Attendance.Web
+  ```
+- **Served by the API:** build the app into the API's `wwwroot` (not committed), run the API, and open `https://localhost:7093`.
+  ```powershell
+  npm run build --prefix src/Attendance.Web
+  ```
+
+Employees see Clock and My shifts; company admins also see Employees and Report. Times are shown in the company's time zone with the UTC offset (for example `2026-03-29 06:00 UTC+02:00`). If a clock request is not confirmed (network error, 503, page refresh, expired session), the Clock screen shows it with **Retry**, which sends the same request ID so it is never recorded twice, and **Discard**.
 
 ### Demo accounts (Development only)
 The password for all four is `DevelopmentSeed:DemoPassword` in `src/Attendance.Api/appsettings.Development.json`.
@@ -90,6 +107,13 @@ dotnet ef migrations script --idempotent --project src/Attendance.Infrastructure
 Docker Desktop must be running: integration tests start their own SQL Server container (Testcontainers).
 ```powershell
 dotnet test
+```
+Web UI tests (Vitest, no browser or API needed) and the type check:
+```powershell
+npm test --prefix src/Attendance.Web
+```
+```powershell
+npm run typecheck --prefix src/Attendance.Web
 ```
 An opt-in smoke test calls both real time providers with the keys from user-secrets (about 5 requests each):
 ```powershell
