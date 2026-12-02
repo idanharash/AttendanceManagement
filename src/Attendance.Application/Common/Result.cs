@@ -8,6 +8,9 @@ public enum ErrorType
 
     /// <summary>A required external service is not available; the operation can be retried later.</summary>
     Unavailable,
+
+    /// <summary>The request is well formed but cannot be processed as sent (for example, a reused request ID).</summary>
+    Unprocessable,
 }
 
 /// <summary>An expected business outcome that is not success. Bugs are exceptions, never errors.</summary>
@@ -16,9 +19,13 @@ public sealed record Error(ErrorType Type, string Code, string Message)
     /// <summary>Field-level messages for <see cref="ErrorType.Validation"/>; empty otherwise.</summary>
     public IReadOnlyDictionary<string, string[]> Details { get; init; } = new Dictionary<string, string[]>();
 
+    /// <summary>Extra values the client needs to act on the error; added to the problem response.</summary>
+    public IReadOnlyDictionary<string, object?> Data { get; init; } = new Dictionary<string, object?>();
+
     public static Error NotFound(string code, string message) => new(ErrorType.NotFound, code, message);
     public static Error Conflict(string code, string message) => new(ErrorType.Conflict, code, message);
     public static Error Unavailable(string code, string message) => new(ErrorType.Unavailable, code, message);
+    public static Error Unprocessable(string code, string message) => new(ErrorType.Unprocessable, code, message);
 
     public static Error Validation(string code, string message, IReadOnlyDictionary<string, string[]> details) =>
         new(ErrorType.Validation, code, message) { Details = details };

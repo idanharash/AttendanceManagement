@@ -29,11 +29,14 @@ public abstract class ApiControllerBase : ControllerBase
             ErrorType.NotFound => StatusCodes.Status404NotFound,
             ErrorType.Conflict => StatusCodes.Status409Conflict,
             ErrorType.Unavailable => StatusCodes.Status503ServiceUnavailable,
+            ErrorType.Unprocessable => StatusCodes.Status422UnprocessableEntity,
             _ => throw new ArgumentOutOfRangeException(nameof(error), error.Type, "Unknown error type."),
         };
 
         var problem = ProblemDetailsFactory.CreateProblemDetails(HttpContext, status, title: error.Message);
         problem.Extensions["code"] = error.Code;
+        foreach (var (key, value) in error.Data)
+            problem.Extensions[key] = value;
         return new ObjectResult(problem) { StatusCode = status };
     }
 }

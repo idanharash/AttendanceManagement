@@ -1,3 +1,4 @@
+using Attendance.Application.Attendance;
 using Attendance.Application.Employees;
 using Attendance.Application.Time;
 using Attendance.Infrastructure.Identity;
@@ -33,6 +34,7 @@ public static class DependencyInjection
 
         services.AddScoped<IEmployeeRepository, EmployeeRepository>();
         services.AddScoped<IUserAccountService, UserAccountService>();
+        services.AddScoped<IShiftRepository, ShiftRepository>();
 
         AddTimeProviders(services, configuration);
 

@@ -1,4 +1,5 @@
 using Attendance.Application.Employees;
+using Attendance.Application.Time;
 using Attendance.Domain.Tenants;
 using Attendance.Infrastructure.Identity;
 using Attendance.Infrastructure.Persistence;
@@ -8,17 +9,21 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Attendance.IntegrationTests.Api;
 
 /// <summary>
 /// The real API in memory, on the shared Testcontainers SQL Server. Sessions are revalidated on every request
-/// so deactivation takes effect immediately. <paramref name="configureServices"/> lets a test replace a service.
+/// so deactivation takes effect immediately. The external time providers are replaced by <see cref="Time"/>.
+/// <paramref name="configureServices"/> lets a test replace a service.
 /// </summary>
 public sealed class AppFactory(SqlServerFixture db, Action<IServiceCollection>? configureServices = null)
     : WebApplicationFactory<Program>
 {
     public const string Password = "Test-Password-123";
+
+    public TestTimeProvider Time { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -27,8 +32,12 @@ public sealed class AppFactory(SqlServerFixture db, Action<IServiceCollection>? 
         builder.UseSetting("TimeProviders:IpGeolocation:ApiKey", "test-ipgeolocation-key");
         builder.UseSetting("TimeProviders:TimeZoneDb:ApiKey", "test-timezonedb-key");
         builder.UseSetting("Session:SecurityStampValidationInterval", "00:00:00");
-        if (configureServices is not null)
-            builder.ConfigureTestServices(configureServices);
+        builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<IExternalTimeProvider>();
+            services.AddSingleton<IExternalTimeProvider>(Time);
+            configureServices?.Invoke(services);
+        });
     }
 
     /// <summary>An HTTPS client (the auth cookie is Secure) that keeps cookies and never follows redirects.</summary>
@@ -40,12 +49,12 @@ public sealed class AppFactory(SqlServerFixture db, Action<IServiceCollection>? 
     }));
 
     /// <summary>Creates a tenant with one company admin and one employee.</summary>
-    public async Task<TestTenant> CreateTenantAsync()
+    public async Task<TestTenant> CreateTenantAsync(string timeZoneId = "Europe/Zurich")
     {
         var tenantId = Guid.NewGuid();
         await using var scope = Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<AttendanceDbContext>();
-        context.Tenants.Add(new Tenant(tenantId, $"Tenant {tenantId:N}", "Europe/Zurich"));
+        context.Tenants.Add(new Tenant(tenantId, $"Tenant {tenantId:N}", timeZoneId));
         await context.SaveChangesAsync();
 
         var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();

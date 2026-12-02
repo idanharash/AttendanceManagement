@@ -1,7 +1,7 @@
 # Decisions
 
 Design agreed before implementation; implemented phase by phase. Each section says what was chosen, what else was considered, and why.
-Status: implemented through **Phase 2** (skeleton, configuration, server-clock guard; domain model, schema, tenant isolation, seeding; login, sessions, CSRF, employee management). Time providers, attendance and the UI are agreed design not yet built.
+Status: implemented through **Phase 4** (skeleton, configuration, server-clock guard; domain model, schema, tenant isolation, seeding; login, sessions, CSRF, employee management; external time providers; clock in and out, my shifts, company report). The UI is agreed design not yet built.
 
 ## 1. Architecture
 - **Layered monolith:** Domain, Application, Infrastructure, Api. Domain and Application do not reference EF Core or ASP.NET Identity.
@@ -65,8 +65,25 @@ Status: implemented through **Phase 2** (skeleton, configuration, server-clock g
 
 ## 5. Attendance, idempotency and concurrency
 - One row per shift. At most one `Open` shift per employee: filtered unique index on `Status = Open`.
-- **Clock-in while a shift is open** always needs confirmation (no duration rule; the assignment defines none). The client confirms with `closeOpenShiftId`; the old shift becomes `Incomplete` with no invented clock-out time and the new one opens, in one `SaveChanges`. If the ID no longer matches the open shift, a new 409 `ConfirmationRequired` is returned.
+- **Who clocks in:** every signed-in user of a company, employees and company admins alike (a shift only needs a user of the same company).
+- **Clock-in while a shift is open** always needs confirmation (no duration rule; the assignment defines none). The client confirms with `closeOpenShiftId`; the old shift becomes `Incomplete` with no invented clock-out time and the new one opens, in one `SaveChanges`. If the ID no longer matches the open shift, a new 409 `confirmation_required` is returned. If the confirmed shift is already gone (closed elsewhere), the clock-in simply opens a new shift.
 - **Clock-out** is always allowed, whatever the shift's length.
+- **Endpoints** (Phase 4): `GET /api/attendance/current`, `POST /api/attendance/clock-in` `{requestId, closeOpenShiftId?}`, `POST /api/attendance/clock-out` `{requestId}`, `GET /api/attendance/shifts?from&to`, `GET /api/reports/attendance?from&to&employeeId?` (CompanyAdmin).
+  - Responses: 200 with the shift; 400 missing or empty request ID; 409 `confirmation_required` (with `openShiftId`, `openShiftClockInUtc`, `openShiftClockInLocal`), `no_open_shift` or `shift_changed`; 422 `request_id_reused`; 503 `time_unavailable` or `time_inconsistent`. A 503 stores nothing: retry with the same request ID.
+  - A shift is returned with UTC and local times (local with its UTC offset, for example `2026-03-29T06:00:00+02:00`), the time source of each timestamp, and the duration of a closed shift, computed from UTC so a DST change during the shift is counted correctly.
+- **Order of a clock-in or clock-out:** (1) look up the request ID; (2) checks that need no time (open shift, confirmation); (3) the external time provider; (4) one `SaveChanges`. Before any refusal (409) the request ID is looked up again, so a concurrent request with the same ID that was saved in the meantime is answered as a replay, not as an error.
+- **Replays** return the shift *as it is now*, always 200: repeating a clock-in after the shift was closed returns the closed shift. The request ID identifies the operation; the response reports the current state.
+- **Request IDs are scoped to tenant and employee.** The lookup runs through the tenant query filter and filters by the signed-in employee; the unique indexes are on `(TenantId, EmployeeId, RequestId)`. The same ID sent by another employee or by another company's employee is a new request for them, never someone else's shift. Database constraints remain the final guard: a lost race is detected by the unique indexes or the row version, translated to an outcome by `ShiftRepository`, and resolved by re-reading.
+- **Atomicity of a confirmed clock-in:** the old shift's `UPDATE` (to `Incomplete`) and the new shift's `INSERT` run in one `SaveChanges`, which is one transaction. EF Core orders commands for the same table as deletes, then updates, then inserts, so the `UPDATE` that releases the one-open-shift index runs before the `INSERT` that takes it. If the `INSERT` fails, the transaction is rolled back and the old shift stays `Open` with an unchanged row version. Both are tested: a command interceptor lets the `INSERT` run in the database and then fails it; the test asserts the old shift is unchanged and that the `UPDATE` was sent first.
+- **Clock skew:** if the provider's clock-out time is earlier than the clock-in, nothing is written and 503 `time_inconsistent` is returned; the client retries as for a provider outage. The check constraint `ClockOutUtc >= ClockInUtc` stays as the final guard and maps to the same error.
+- **My shifts and the report:** `from` and `to` are local dates in the company's time zone, both inclusive. A shift belongs to the local date it started on (an overnight shift appears once). Local midnight is converted with the zone's rules; a midnight that does not exist (DST gap) starts the day at the first valid local time. The range is at most 366 days: a technical bound on the response size, not a business rule; no paging.
+  - The report lists every shift (Open, Closed, Incomplete) with the employee's name and email, and per employee the number of shifts by status and the worked time. **Only Closed shifts count towards worked time**; Open and Incomplete shifts are listed but contribute nothing. An `employeeId` of another company returns 404.
+- **Client requirements (agreed in Phase 4, implemented in Phase 5):**
+  - one request ID per logical operation (clock in, clock out, confirmed clock in), generated before the first attempt;
+  - no second submission while a request is pending;
+  - pending request IDs are kept in `sessionStorage`, keyed by tenant, user and operation, so a browser refresh does not lose them;
+  - retrying an unresolved operation (network error, 503, refresh) reuses the same request ID; it is cleared only after a final answer (200, 409, 422);
+  - for a confirmation, the `closeOpenShiftId` shown to the user is kept with the pending request, so a retry confirms the same shift.
 - **Schema rules** (all enforced by SQL Server, tested with raw SQL that bypasses the domain):
   - `Status` must be `Open`, `Closed` or `Incomplete`. The column uses a binary (case-sensitive) collation; with the default case-insensitive collation, `'open'` passed both the check constraint and the open-shift index filter.
   - `Closed` has every clock-out field; `Open` and `Incomplete` have none, so no clock-out time can be invented.
@@ -85,7 +102,11 @@ Status: implemented through **Phase 2** (skeleton, configuration, server-clock g
 | Two confirmed clock-ins closing the same open shift | `rowversion`; the loser gets `ConfirmationRequired` for the now-open shift |
 | Forgot to clock out | Next clock-in asks for confirmation; old shift becomes `Incomplete` |
 | Both time providers down | 503, nothing written; replays of completed requests still succeed |
-| Providers disagree by a few seconds | Check constraint + retryable error; time source stored per timestamp |
+| Providers disagree by a few seconds | Clock-out earlier than clock-in: 503 `time_inconsistent`, nothing written, retry with the same ID; check constraint as backstop; time source stored per timestamp |
+| Same request ID sent by another employee or another company | A new request for them; lookup and unique indexes are per tenant and employee |
+| Request ID of a clock-in reused for a clock-out (or the reverse) | 422 `request_id_reused` |
+| Confirmed clock-in: the new shift's insert fails | One transaction: the old shift stays `Open`, row version unchanged |
+| A lost race finds a different state (shift closed elsewhere) | 409 `shift_changed`; the client refreshes |
 | Overnight shift, DST change during a shift | UTC storage; local display via the tenant's IANA zone |
 | Request without a tenant in context | Query filters match nothing; writes are rejected |
 | Detached or forged entity of another tenant attached/updated | Interceptor rejects it, or the `TenantId` concurrency token makes the write match no row |
@@ -108,6 +129,15 @@ Payroll, vacations, manual attendance corrections, tenant self-service managemen
 
 ## 8. Known limitations
 - A late clock-out can record a very long shift (for example 30 hours). There is no correction feature; payroll review must handle it.
+- **Cross-operation request-ID race (accepted trade-off).** "A request ID used for clock-in cannot be used for clock-out, and the reverse" (422 `request_id_reused`) is checked in code, not by the database. Two concurrent requests from the same employee that send the same request ID K to clock-in and to clock-out can both succeed, when one request's commit lands between the other's request-ID lookup and its open-shift read (two consecutive queries, a window of milliseconds):
+  - *Scenario A, K on two shifts:* shift S1 is open. Clock-out K and clock-in K both look up K and find nothing. Clock-out K closes S1 with `ClockOutRequestId = K` and commits. Clock-in K then reads no open shift (so no confirmation is needed) and inserts S2 with `ClockInRequestId = K`. Both return 200 instead of one 422.
+  - *Scenario B, K on both columns of one shift:* no shift is open. Clock-in K inserts S1 with `ClockInRequestId = K`. Clock-out K looked up K just before that commit and reads the open shift just after it, so it closes S1 with `ClockOutRequestId = K`; S1 is unchanged since it was read, so the row version matches.
+  - *Why the indexes cannot catch it:* `UX_Shifts_ClockInRequestId` and `UX_Shifts_ClockOutRequestId` are each unique within one column. A unique index cannot compare a value in one column with values in another column, and in scenario A the two values are on different rows. A check constraint `ClockOutRequestId <> ClockInRequestId` would only cover scenario B (same row).
+  - *Already caught:* when both requests change the same open shift (a confirmed clock-in and a clock-out of S1), the row version lets only one save succeed and the other is answered with 422.
+  - *What stays correct:* every stored shift satisfies all database constraints. Each operation the client sent happened exactly once, every timestamp came from the external provider, there is at most one open shift, no duplicate shift and no invented clock-out. What can be violated is the cross-operation idempotency contract: the second request is not refused with 422, and in scenario A a later replay of the clock-out K finds S2 first (the clock-in match) and answers 422 instead of returning S1. Replays never write.
+  - *Risk:* the Phase 5 client generates a fresh UUID v4 with `crypto.randomUUID()` for each logical operation. UUID v4 has 122 random bits, so an accidental collision is practically impossible. The race additionally needs the same tenant, the same employee, two different operation types and concurrent timing within milliseconds. Only a defective or deliberately non-compliant API client can trigger it, and such a client cannot use it to bypass tenant isolation, reach another employee's shifts, falsify the externally provided timestamps or create a second open shift: the session, the tenant query filter, the external time provider and the database constraints still apply.
+  - *Decision:* accepted deliberately. The practical risk is negligible under normal use, and a dedicated request-ID table (section 9) would add complexity out of proportion to that risk and to the assignment's scope. This is an explicit engineering trade-off, not an overlooked bug.
+- Report and "my shifts" ranges are limited to 366 days and are not paged.
 - A change to a tenant's time zone reaches existing sessions at the next session revalidation (within 1 minute). No feature changes it today.
 - Account lockout lets someone who knows an email lock that user out for 15 minutes. Per-IP rate limiting on login belongs in production hardening.
 - TimeZoneDB's free tier is for non-commercial use and limited to 1 request/second; production needs a paid plan or another fallback. ipgeolocation.io's free plan allows 1,000 requests/day.
@@ -117,3 +147,7 @@ Payroll, vacations, manual attendance corrections, tenant self-service managemen
 
 ## 9. Production readiness
 Written in Phase 7: what is still missing for paying customers, and what is already in the code.
+
+Production improvements identified so far:
+- **Request-ID table (full fix for the cross-operation race in section 8):** a `RequestIds` table with a unique key on `(TenantId, EmployeeId, RequestId)` and the operation type. The request ID must be registered in the same `SaveChanges` (one transaction) as the attendance change, so the database refuses any second use of an ID, whatever the operation, and a replay is answered from that table.
+- **Time providers (section 4):** retries, a circuit breaker, caching, parallel provider calls, paid plans.

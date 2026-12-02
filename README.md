@@ -2,7 +2,7 @@
 
 A multi-tenant clock-in / clock-out system. Companies manage their own employees; every attendance timestamp comes from an external time API in the company's time zone.
 
-> Status: Phase 3 (external time providers; clock in and out follow in Phase 4). Features are added phase by phase; see [docs/ai-workflow](docs/ai-workflow/).
+> Status: Phase 4 (clock in and out, my shifts, company report; the React UI follows in Phase 5). Features are added phase by phase; see [docs/ai-workflow](docs/ai-workflow/).
 
 ## Prerequisites
 - .NET SDK 10.0.100 or later
@@ -64,6 +64,13 @@ Every POST must send the CSRF token: call `GET /api/auth/csrf` and send the `XSR
 | `GET /api/employees/{id}` | CompanyAdmin | One user (404 for other companies) |
 | `POST /api/employees` | CompanyAdmin | `{ "email", "fullName", "password" }` → new Employee |
 | `POST /api/employees/{id}/deactivate` | CompanyAdmin | Deactivate; ends the user's sessions |
+| `GET /api/attendance/current` | signed in | The user's open shift (200) or none (204) |
+| `POST /api/attendance/clock-in` | signed in | `{ "requestId", "closeOpenShiftId"? }` → the shift; 409 `confirmation_required` while a shift is open |
+| `POST /api/attendance/clock-out` | signed in | `{ "requestId" }` → the closed shift |
+| `GET /api/attendance/shifts?from=&to=` | signed in | The user's shifts that started on these local dates |
+| `GET /api/reports/attendance?from=&to=&employeeId=` | CompanyAdmin | The company's shifts and worked time per employee (closed shifts only) |
+
+`requestId` is a client-generated GUID, one per operation. Sending the same request again returns the stored shift without calling the time provider, even when the providers are down. Times are returned in UTC and in the company's local time with its offset; query dates are local dates, both inclusive, at most 366 days. If no time provider answers, the API returns 503 and stores nothing: retry with the same `requestId`.
 
 ## Database migrations
 `dotnet-ef` is a local tool:
