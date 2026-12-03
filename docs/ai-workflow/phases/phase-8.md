@@ -159,6 +159,15 @@ Working rules from the user: one item at a time; inspect before proposing; prese
 
 No code, test or configuration change.
 
+## 8.7 Future business enhancements (documentation only)
+**User request:** break management, password reset and tenant onboarding as future enhancements, documentation only.
+
+**Investigation (Claude):** breaks today are two shifts (clock out, clock in); Identity's token providers are not registered (`AddIdentityCore` only), which a password reset needs; tenants exist only through the seed, and the query filters fail closed without a tenant, so an operator needs an explicit path.
+
+**Written:** DECISIONS 10 (new): break management (a `ShiftBreaks` model reusing provider times, `ShiftRequests` and a filtered unique index; business rules needed first), password reset (in three steps, token and email requirements), tenant onboarding (a platform operator path outside the tenant filters, company creation with a validated time zone, the first admin invited by email). Section 9's onboarding bullet, README and the delivery checklist point to it.
+
+No code, test or configuration change.
+
 ## Corrections during 8.2 to 8.5
 | What went wrong | Caught by | Fix |
 |---|---|---|

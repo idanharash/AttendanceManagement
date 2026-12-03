@@ -252,7 +252,7 @@ Payroll, vacations, employee-initiated corrections and an approval workflow (adm
 - *Monitoring:* metrics are exported, but there are no dashboards, alert rules or log retention; at least alerts on readiness, 5xx, `time_unavailable` and provider failures.
 - *Time providers:* paid plans (TimeZoneDB's free tier is non-commercial; ipgeolocation.io's free plan allows 1,000 requests/day), retries, a circuit breaker, and a quota estimate per customer (section 4).
 - *Capacity:* a load test on production-sized, separate hosts with real provider latency; the local results (`docs/load-test/report.md`) describe one laptop.
-- *Customer onboarding and accounts:* tenants exist only through the Development seed; creating a company and its first admin, password reset and admin management need features and email infrastructure (section 7).
+- *Customer onboarding and accounts:* tenants exist only through the Development seed; creating a company and its first admin, password reset and admin management need features and email infrastructure (section 7). Section 10 outlines them.
 - *Security:* combined per-IP and per-account login limiting (section 5b), a security review or penetration test, dependency vulnerability scanning in CI.
 - *Data protection and product:* personal data handling under the Swiss data protection act (export, deletion, retention), an audit log of other admin actions (shift corrections are audited since Phase 8.3), and a review step that finds `Incomplete` and very long shifts before payroll uses the data (section 8). For a Zurich customer, probably German in the UI.
 - *Request-ID retention:* `ShiftRequests` (Phase 8.2) keeps every request ID; a retention rule (for example, delete IDs older than the longest client retry window) is not implemented.
@@ -279,3 +279,20 @@ The API has been run and load-tested as **one instance** only. Everything that m
 
 **Not measured:** capacity per instance and the number of instances for a given load. The load test (section 5b) ran on one laptop with stubbed providers.
 
+## 10. Future enhancements (Phase 8.7, not implemented)
+Outlines only, to show how each would fit the current design. None is started; each needs its own plan and the product owner's business rules.
+
+**Break management.** Today an employee who takes a break clocks out and in again, which gives two shifts; worked time is already the sum of closed shifts, so payroll gets the right total.
+- *A proper model:* a `ShiftBreaks` table (tenant, employee, shift, start, end) with times from the external providers like clock-in and clock-out; break start and end use request IDs in `ShiftRequests` (two new operation values) and at most one open break per shift (filtered unique index). Worked time = shift duration minus breaks, in the reports and the duration.
+- *Interactions:* clock-out closes an open break; administrator corrections must keep breaks inside the shift; an incomplete shift's open break stays open, never invented.
+- *Business rules needed first:* paid or unpaid breaks, minimum breaks (the Swiss Labour Act has statutory minimums by daily working time; to be confirmed with the customer), whether the system only records or also warns.
+
+**Password reset.** Accounts have no password change or reset today (section 7).
+- *Steps:* (1) a password change for a signed-in user (current password required); (2) an administrator sets a temporary password that must be changed at first login; (3) self-service reset by email.
+- *Self-service design:* Identity's reset tokens (single use: the reset changes the security stamp, which also ends other sessions within a minute, section 3); short lifetime; the same answer whether or not the email exists; rate limited per address and per email.
+- *Needs:* transactional email (provider, SPF/DKIM, templates); Identity's token providers, which are not registered today (`AddIdentityCore` only); a shared Data Protection key ring for the tokens (section 9a).
+
+**Tenant onboarding.** Companies and their first administrator exist only through the demo seed.
+- *Design:* a platform operator role outside every tenant. The query filters fail closed with no tenant, so the operator needs a separate, explicit and audited path, not a bypass of the filters.
+- *Creating a company:* name, an IANA time zone checked on this server and by the providers (canonical names only, section 8), and the first administrator invited by email (one-time link to set a password, the same mechanism as the reset).
+- *Later:* deactivating a company (its users signed out through the security stamp), data export and deletion with retention rules, self-service sign-up with email verification, billing.
