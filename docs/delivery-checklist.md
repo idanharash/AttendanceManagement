@@ -17,7 +17,7 @@ Every requirement of the home assignment, where it is met, and what proves it. C
 ## Deliverables
 | Deliverable | Where | Status |
 |---|---|---|
-| GitHub repository with the full commit history | One commit per phase (0–7) | The user pushes `main` to a private repository |
+| GitHub repository with the full commit history | One commit per phase (0–7), small commits per item in Phase 8 | The user pushes `main` to a private repository |
 | Reviewer access to the repository | GitHub settings | The user grants access to the reviewer named in the assignment |
 | README with local run instructions, including the database | [README.md](../README.md) | Followed from a clean clone in Phase 7; the Docker quick start (Phase 8.4) run from a clean Docker state |
 | DECISIONS.md: main decisions, alternatives considered, edge cases and their handling, what we chose not to do, known limitations | [DECISIONS.md](../DECISIONS.md) §1–8 | Done |
@@ -35,17 +35,18 @@ Every requirement of the home assignment, where it is met, and what proves it. C
 | Forgotten clock-out: confirmation, previous shift `Incomplete`, no invented clock-out | `AttendanceTests` (confirmation tests), `ShiftTests` |
 | Client idempotency keys (stored in the Shift table until Phase 8.2, now in `ShiftRequests`); correctness under concurrency | `AttendanceTests` (replay, scoping, reuse), `AttendanceConcurrencyTests`, `CrossOperationRequestIdTests`, `ShiftRequestsMigrationTests`, load test integrity checks |
 | Primary and fallback provider; both fail → 503 without changing data | `FallbackTimeProviderTests`, `AttendanceTests` (`When_no_time_is_available_nothing_is_written...`), `HealthTests` (provider outage) |
-| Unit and integration tests against real SQL Server; concurrency, idempotency, tenant isolation, failures | 219 .NET tests (217 run, 2 live provider tests opt-in; Testcontainers SQL Server) and 44 Vitest tests |
+| Unit and integration tests against real SQL Server; concurrency, idempotency, tenant isolation, failures | 312 .NET tests (310 run, 2 live provider tests opt-in; Testcontainers SQL Server) and 52 Vitest tests (Phase 8.8) |
 | Load tests | [load-test report](load-test/report.md) |
 | Structured logging, metrics, health checks | `ObservabilityTests`, `HealthTests`, DECISIONS §5b |
 | Simple UI; no payroll or vacations; manual corrections only by company admins, audited (added in Phase 8.3 at the user's request) | DECISIONS §5a, §5c, §7; `ShiftCorrectionTests` |
 | Phased work, plan and approval before each phase, one commit per approved phase | Git history; [ai-workflow](ai-workflow/README.md) |
 
-## Final checks (Phase 7)
+## Final checks (Phase 7, repeated in Phase 8.8)
 | Check | Result |
 |---|---|
 | Clean clone, following the README | Passed; see [phase-7.md](ai-workflow/phases/phase-7.md) |
-| Docker-only demo (Phase 8.4): build, start, sign in, clock in and out, correct, restart | Passed from a clean Docker state; see [phase-8.md](ai-workflow/phases/phase-8.md) |
+| Docker-only demo: build, start, sign in, clock in and out, replays, an incomplete shift, reports, corrections, restart | Passed from a clean Docker state in Phase 8.4 and again in Phase 8.8 (23 API checks, UI screenshots); see [phase-8.md](ai-workflow/phases/phase-8.md) |
 | Secret scan of the whole Git history and the working tree | No real secret found (patterns, gitleaks, and the user's check of the real keys and passwords); see phase-7.md |
 | Independent review before the push | 3 defects found and fixed with regression tests, mutation checks, an end-to-end run and a load-test re-run; see phase-7.md |
-| CI on GitHub Actions after the push | Pending: after the user pushes |
+| CI on GitHub Actions after the push | Green for the latest pushed commit, `450ff64` (Phase 8.4); the README badge shows passing. The Phase 8.5–8.8 commits are checked after the user's final push |
+| Release build and full suites (Phase 8.8) | `dotnet build -c Release` 0 warnings; 312 .NET tests: 310 passed, 2 skipped (opt-in), 0 failed; Vitest 52 passed; type check and web build clean |

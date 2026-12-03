@@ -168,7 +168,20 @@ No code, test or configuration change.
 
 No code, test or configuration change.
 
-## Corrections during 8.2 to 8.5
+## 8.8 Final verification
+**User request:** final verification only: the full backend and frontend suites, a warning-free build, the Docker demo rebuilt and checked from a clean Docker state (login, clock-in and clock-out, incomplete shifts, idempotency, reports, corrections), the UI and the demo indication, CI and its badge, and documentation that reflects the finished state. No features, architecture changes, extra tests, mutation testing or code review; a blocking issue is reported before any change.
+
+**Results:**
+- `dotnet build -c Release`: 0 warnings, 0 errors. The full .NET suite: 312 tests, 310 passed, 2 skipped (the opt-in live provider tests), 0 failed.
+- Web: `npm ci`, Vitest 52 passed, type check and build clean. `npm ci` warns that `@testing-library/jest-dom` 6.10 declares Node 22 or later while CI and the Docker build use Node 20 (a warning only; tests and builds pass; not changed).
+- Docker, from a clean state (demo containers, volumes, images and build cache removed; no SDK, ASP.NET or Node base image cached): build 308 s, `up --wait` 94 s. `init` created the certificate and applied the four migrations; the API runs in the `Demo` environment as UID 1654, published on `127.0.0.1:8443` only, SQL Server publishes no port; `/health/ready` healthy; no "Overriding HTTP_PORTS" warning.
+- 23 API checks against `https://localhost:8443`, all passed: the UI served; employee and admin login, a wrong password 401; `simulatedTime` for the banner; clock-in with `demo-clock`, its replay, clock-out and its replay, a clock-in request ID replayed rather than reused; an incomplete shift (409 `confirmation_required`, the confirmed clock-in, the previous shift `Incomplete`); my shifts; the employee's report 403; the admin's report totals; a correction over another shift 409 `shift_overlap`; the correction of the incomplete shift 200 (`admin-correction`, 2 h); the same row version again 409 `shift_changed`; the history with the original values; an employee's correction 403; the report totals after the correction.
+- After `down` and `up` (volumes kept): no migration applied, the data still there, the served stylesheet is the Phase 8.5 one.
+- UI (Vite dev server with a temporary proxy to the demo API, removed afterwards): the employee's Clock screen with the yellow demo strip, clock-in and clock-out, and My shifts with the corrected shift (`admin-correction`) next to `demo-clock` shifts.
+- CI: GitHub Actions green for the latest pushed commit (`450ff64`); the README badge shows passing. The Phase 8.5 to 8.8 commits are checked by CI after the user pushes them.
+- Documentation: README status (complete, Phases 0 to 8), delivery checklist (test counts, final checks, CI), the AI workflow index.
+
+## Corrections during 8.2 to 8.8
 | What went wrong | Caught by | Fix |
 |---|---|---|
 | EF scaffolded the migration with the columns dropped first, before any data could be copied | Review of the scaffolded migration | Rewritten in a safe order: create, check, copy, verify, then drop |
@@ -184,3 +197,5 @@ No code, test or configuration change.
 | 8.4: the API logged "Overriding HTTP_PORTS '8080'" (set by the base image) | Container logs during the end-to-end run | `ASPNETCORE_HTTP_PORTS` cleared in the demo compose file |
 | 8.5: the new overlap rule failed 7 existing correction tests: their incomplete shift was followed one second later by an open shift, so the correction to 17:00 overlapped it | `ShiftCorrectionTests` | The fixture opens the next shift a day later; the rule is unchanged |
 | 8.5: running Prettier without the project's settings reformatted all of `App.tsx` (quotes, line width) | `git diff` before testing | Reverted; the edit redone by hand in the existing style |
+| 8.6/8.7: splitting the documentation into two commits, a failed script step was followed by a `git commit` on the next line (not chained with `&&`), giving three commits, the first mislabelled | Claude's own check of `git log` | Reported; with the user's approval the three local, unpushed commits were replaced by the two intended ones (identical final tree) |
+| 8.8: `npm ci` failed with EPERM: Claude's screenshot dev server from 8.5 had kept running (`esbuild.exe` locked) after its task was stopped | `npm ci` | The leftover Vite and esbuild processes were stopped; afterwards the processes are checked by command line |

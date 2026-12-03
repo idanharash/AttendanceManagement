@@ -28,7 +28,7 @@ The demo stack is separate from the development setup below: its own containers,
 ## About
 A multi-tenant clock-in / clock-out system. Companies manage their own employees; every attendance timestamp comes from an external time API in the company's time zone.
 
-> Status: complete (Phases 0–7); Phase 8 in progress. Built and verified phase by phase with Claude Code; see [docs/ai-workflow](docs/ai-workflow/). The system is not production-ready: [DECISIONS.md](DECISIONS.md) section 9 lists what is in the code and what is still missing before paying customers.
+> Status: complete (Phases 0–8), verified end to end in Phase 8.8. Built and verified phase by phase with Claude Code; see [docs/ai-workflow](docs/ai-workflow/). The system is not production-ready: [DECISIONS.md](DECISIONS.md) section 9 lists what is in the code and what is still missing before paying customers.
 
 **Contents:** [Docker quick start](#quick-start-with-docker-no-other-tools-needed) · [Development setup](#development-setup-from-a-fresh-clone) · [Demo accounts](#demo-accounts-development-and-the-docker-demo-only) · [Web UI development](#web-ui-development) · [API](#api) · [Health, logs and metrics](#health-logs-and-metrics) · [Database migrations](#database-migrations) · [Tests](#tests) · [Documentation](#documentation)
 
