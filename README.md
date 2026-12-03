@@ -4,7 +4,7 @@
 
 A multi-tenant clock-in / clock-out system. Companies manage their own employees; every attendance timestamp comes from an external time API in the company's time zone.
 
-> Status: complete (Phases 0–7). Built and verified phase by phase with Claude Code; see [docs/ai-workflow](docs/ai-workflow/). The system is not production-ready: [DECISIONS.md](DECISIONS.md) section 9 lists what is in the code and what is still missing before paying customers.
+> Status: complete (Phases 0–7); Phase 8 in progress. Built and verified phase by phase with Claude Code; see [docs/ai-workflow](docs/ai-workflow/). The system is not production-ready: [DECISIONS.md](DECISIONS.md) section 9 lists what is in the code and what is still missing before paying customers.
 
 **Contents:** [Quick start](#quick-start-from-a-fresh-clone) · [Demo accounts](#demo-accounts-development-only) · [Web UI development](#web-ui-development) · [API](#api) · [Health, logs and metrics](#health-logs-and-metrics) · [Database migrations](#database-migrations) · [Tests](#tests) · [Documentation](#documentation)
 
@@ -81,7 +81,7 @@ All four use the password `Demo-Attendance-2026` (`DevelopmentSeed:DemoPassword`
 | Zurich Demo AG (`Europe/Zurich`) | `admin@zurich.example.com` | `employee@zurich.example.com` |
 | New York Demo Inc (`America/New_York`) | `admin@newyork.example.com` | `employee@newyork.example.com` |
 
-Employees see Clock and My shifts; company admins also see Employees and Report. Times are shown in the company's time zone with the UTC offset (for example `2026-03-29 06:00 UTC+02:00`). If a clock request is not confirmed (network error, 503, page refresh, expired session), the Clock screen shows it with **Retry**, which sends the same request ID so it is never recorded twice, and **Discard**.
+Employees see Clock and My shifts; company admins also see Employees and Report, where **Correct** sets both times of a closed or incomplete shift with a reason (audited; corrected times show the source `admin-correction`). Times are shown in the company's time zone with the UTC offset (for example `2026-03-29 06:00 UTC+02:00`). If a clock request is not confirmed (network error, 503, page refresh, expired session), the Clock screen shows it with **Retry**, which sends the same request ID so it is never recorded twice, and **Discard**.
 
 ### Web UI development
 The React app in `src/Attendance.Web` must run on the same origin as the API (the session cookie is `SameSite=Strict`). For hot reload, keep the API running, start the Vite dev server and open `http://localhost:5173`; it proxies `/api` to `https://localhost:7093`:
@@ -108,6 +108,8 @@ Every POST must send the CSRF token: call `GET /api/auth/csrf` and send the `XSR
 | `POST /api/attendance/clock-out` | signed in | `{ "requestId", "expectedShiftId" }` → the closed shift; 409 `shift_changed` if another shift is open |
 | `GET /api/attendance/shifts?from=&to=` | signed in | The user's shifts that started on these local dates |
 | `GET /api/reports/attendance?from=&to=&employeeId=` | CompanyAdmin | The company's shifts and worked time per employee (closed shifts only) |
+| `POST /api/shifts/{id}/correction` | CompanyAdmin | `{ "clockInLocal", "clockOutLocal", "reason", "expectedRowVersion" }` → the closed shift and its new `rowVersion`; local wall times in the company's zone; 409 `shift_changed` if the shift changed since the report was loaded |
+| `GET /api/shifts/{id}/corrections` | CompanyAdmin | The shift's corrections, newest first, with the original values |
 
 `requestId` is a client-generated GUID, one per operation; `expectedShiftId` (required) is the open shift the client showed, so a late retry cannot close a newer shift. Sending the same request again returns the stored shift without calling the time provider, even when the providers are down. Times are returned in UTC and in the company's local time with its offset; query dates are local dates, both inclusive, at most 366 days, between 0001-01-02 and 9999-12-30. If no time provider answers, the API returns 503 and stores nothing: retry with the same `requestId`.
 

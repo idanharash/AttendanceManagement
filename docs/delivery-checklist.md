@@ -38,7 +38,7 @@ Every requirement of the home assignment, where it is met, and what proves it. C
 | Unit and integration tests against real SQL Server; concurrency, idempotency, tenant isolation, failures | 219 .NET tests (217 run, 2 live provider tests opt-in; Testcontainers SQL Server) and 44 Vitest tests |
 | Load tests | [load-test report](load-test/report.md) |
 | Structured logging, metrics, health checks | `ObservabilityTests`, `HealthTests`, DECISIONS §5b |
-| Simple UI; no payroll, vacations or manual corrections | DECISIONS §5a, §7 |
+| Simple UI; no payroll or vacations; manual corrections only by company admins, audited (added in Phase 8.3 at the user's request) | DECISIONS §5a, §5c, §7; `ShiftCorrectionTests` |
 | Phased work, plan and approval before each phase, one commit per approved phase | Git history; [ai-workflow](ai-workflow/README.md) |
 
 ## Final checks (Phase 7)

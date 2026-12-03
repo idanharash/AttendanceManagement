@@ -40,6 +40,7 @@ Status: complete for the assignment (phases 0–7: skeleton and configuration; d
 
 ## 4. Time
 - **No server or browser clock for attendance.** Enforced at compile time: server-clock APIs are banned in Domain and Application (Roslyn BannedApiAnalyzers, error RS0030). Infrastructure and Api may still use the clock for logging, metrics and timeouts.
+  - *One exception (Phase 8.3, user decision):* administrator corrections use the injected `TimeProvider` (the server clock) for the audit timestamp and to refuse future times. Neither is a clock-in or clock-out reading: corrected times are entered by an administrator and marked with the source `admin-correction`. The ban on `TimeProvider.System` and `DateTime.UtcNow` stays; only `ShiftCorrectionService` receives the injected clock, `AttendanceService` does not. Corrections therefore stay available when both providers are down (section 5c).
 - **External providers (verified live in Phase 3, 2026-12-02):** ipgeolocation.io Timezone API v3 (primary), TimeZoneDB v2.1 (fallback). Both need a free key, kept outside Git (user-secrets locally, environment variables or a secret store in production). One attempt each, 2 s per attempt (`TimeProviders:AttemptTimeout`). Both fail → 503 and no data change.
   - **ipgeolocation.io:** returns the UTC unix time with milliseconds (`current_time_unix`) and the current offset with DST. Free plan: 1,000 requests/day, commercial use allowed; paid plans from about $19/month.
   - **TimeZoneDB:** HTTPS answered in about 0.5 s. Its `timestamp` is the *local* time written as unix seconds, so UTC = `timestamp - gmtOffset`; one-second precision. Free tier: non-commercial, 1 request/second (fine for a fallback, not for production; premium about $5/month).
@@ -146,6 +147,17 @@ Status: complete for the assignment (phases 0–7: skeleton and configuration; d
   - *What it shows:* how this application behaves under the tested load on the tested machine. It says nothing about the real providers' latency, rate limits or capacity.
 - **CI** (`.github/workflows/ci.yml`, GitHub Actions on push and pull request to `main`): backend restore, Release build (warnings are errors) and all tests, including the integration tests against SQL Server through Testcontainers; web `npm ci`, Vitest, type check and build. The load test is not in CI: it takes about 6 minutes and its latency depends on the host, so a shared runner would make the threshold noisy. The live provider tests skip themselves (no API keys in CI).
 
+## 5c. Administrator shift corrections (Phase 8.3)
+- **What:** a company admin sets both times of a `Closed` or `Incomplete` shift of their company, with a reason; the shift becomes `Closed`. `Open` shifts cannot be corrected (409 `shift_not_correctable`): the employee's own clock-out would race with it. Admins may correct their own shifts; it is audited like any other correction.
+- **Data:** `Shifts` keeps the effective values, so reports and durations need no change. A changed timestamp gets the source `admin-correction`; an unchanged one keeps its provider. Every correction is a row in `ShiftCorrections` (append-only, no update or delete path): who (`CorrectedByUserId`), when (`CorrectedAtUtc`, server clock), why (`Reason`, at most 500 characters), the shift's status, times and sources before it, and the times it set. The first correction of a shift therefore keeps the original external readings. The row is recorded by `Shift.Correct` and saved in the same `SaveChanges` as the shift.
+  - *Rejected:* separate "corrected" columns beside the original ones on `Shifts`: every report and duration would have to choose a value.
+- **Schema rules:** composite foreign keys to the shift's `(TenantId, EmployeeId, Id)` and to the admin's `(TenantId, Id)`, so a correction can never cross tenants; `PreviousStatus` is `Closed` or `Incomplete` (binary collation); `ClockOutUtc >= ClockInUtc`. Query filter and the tenant interceptor as for shifts.
+- **Input:** local wall times in the company's time zone without an offset (`clockInLocal`, `clockOutLocal`), as the UI shows them. A time skipped or repeated by a DST change is refused (400) rather than guessed; the admin picks a time next to it. A time with an offset is refused. Clock-out before clock-in, a time after now (server clock), a missing reason and a correction that changes nothing are 400.
+- **Concurrency:** the report returns each shift's `rowVersion` (admins only; the employee endpoints do not expose it). The correction sends it back as `expectedRowVersion`: if the shift's version differs, 409 `shift_changed` and nothing is written; a change between the read and the save is caught by the `rowversion` check in the `UPDATE` (same 409). No request ID: a retried request after a success finds a new version and is refused, so a correction is never applied twice. The response returns the new `rowVersion`.
+- **Endpoints:** `POST /api/shifts/{id}/correction` `{clockInLocal, clockOutLocal, reason, expectedRowVersion}` → `{shift, rowVersion}`; `GET /api/shifts/{id}/corrections` (newest first, with the admin's name). CompanyAdmin only; another company's shift is 404.
+- **Not enforced (no rule in the assignment):** overlap with the employee's other shifts, a maximum duration, a second approver.
+- **Migration** `AddShiftCorrections` creates the table only. Its rollback stops (`THROW 50004`) while corrections exist, because dropping the table would delete their audit history; a backup must be restored instead. The rollback of `AddShiftRequests` stops as well once a correction has closed an `Incomplete` shift (section 5).
+
 ## 6. Edge cases
 | Case | Handling |
 |---|---|
@@ -166,6 +178,9 @@ Status: complete for the assignment (phases 0–7: skeleton and configuration; d
 | Request without a tenant in context | Query filters match nothing; writes are rejected |
 | Detached or forged entity of another tenant attached/updated | Interceptor rejects it, or the `TenantId` concurrency token makes the write match no row |
 | Status written in another letter case (`'open'`) | Binary collation; the check constraint rejects it |
+| Two admins correct the same shift, or the employee's state changes while an admin edits it | `expectedRowVersion`: the second gets 409 `shift_changed` and nothing is written (Phase 8.3) |
+| Correction to a local time skipped or repeated by DST | 400; the admin chooses a time next to it (no guessed offset) |
+| Correction while both time providers are down | Works: the server clock is used only for the audit time and the future-date check |
 | Two admins create the same email at once | One succeeds; the unique index rejects the other, returned as 409 |
 | Role assignment fails after the user row is written | Same transaction: the user row is rolled back |
 | Admin deactivates an employee who is signed in | Session rejected at the next revalidation (within 1 minute) |
@@ -185,10 +200,11 @@ Status: complete for the assignment (phases 0–7: skeleton and configuration; d
   - *Why:* several instances starting at once would race on migrations, and the app's database user should not need schema rights.
 
 ## 7. What we chose not to do
-Payroll, vacations, manual attendance corrections, tenant self-service management, public registration, a maximum shift duration, microservices/CQRS/MediatR. For accounts: creating admins, reactivation, password change and reset (no email infrastructure).
+Payroll, vacations, employee-initiated corrections and an approval workflow (administrators correct shifts directly since Phase 8.3, section 5c), tenant self-service management, public registration, a maximum shift duration, microservices/CQRS/MediatR. For accounts: creating admins, reactivation, password change and reset (no email infrastructure).
 
 ## 8. Known limitations
-- A late clock-out can record a very long shift (for example 30 hours). There is no correction feature; payroll review must handle it.
+- A late clock-out can record a very long shift (for example 30 hours). Nothing flags it; an administrator can correct it (section 5c), but someone has to notice it first.
+- Administrator corrections are checked against the server clock (future times). Server clocks may differ from the providers by a few seconds; the input has minute precision, so this matters only at the current minute.
 - *Resolved in Phase 8.2:* the cross-operation request-ID race (a request ID used for a clock-in and a clock-out by two concurrent requests, both answered 200) was an accepted trade-off from Phase 4 until Phase 8.2, because two per-column unique indexes could not compare the columns. `ShiftRequests` now refuses it in the database (section 5). Remaining: `ShiftRequests` grows by about two rows per shift and has no retention (out of scope).
 - Report and "my shifts" ranges are limited to 366 days and are not paged.
 - **Windows time-zone data at some day boundaries** (found in Phase 8.1; no workaround). Local midnight is converted with the operating system's zone rules. On Windows, in zones whose DST change happens at midnight (for example Chile, Paraguay, Lebanon, Egypt, Jordan), the change is stored as 23:59:59.999, so the computed day boundary is 1 ms off; four zones with a one-off historical offset change on 1 January (Volgograd, São Tomé, Turks and Caicos, Morocco) are 1 hour off on that date. Zurich and New York are not affected. Linux uses IANA tzdata, which does not encode midnight changes this way.
@@ -222,5 +238,5 @@ Payroll, vacations, manual attendance corrections, tenant self-service managemen
 - *Capacity:* a load test on production-sized, separate hosts with real provider latency; the local results (`docs/load-test/report.md`) describe one laptop.
 - *Customer onboarding and accounts:* tenants exist only through the Development seed; creating a company and its first admin, password reset and admin management need features and email infrastructure (section 7).
 - *Security:* combined per-IP and per-account login limiting (section 5b), a security review or penetration test, dependency vulnerability scanning in CI.
-- *Data protection and product:* personal data handling under the Swiss data protection act (export, deletion, retention), an audit log of admin actions, and a correction workflow for `Incomplete` and very long shifts before payroll uses the data (section 8). For a Zurich customer, probably German in the UI.
+- *Data protection and product:* personal data handling under the Swiss data protection act (export, deletion, retention), an audit log of other admin actions (shift corrections are audited since Phase 8.3), and a review step that finds `Incomplete` and very long shifts before payroll uses the data (section 8). For a Zurich customer, probably German in the UI.
 - *Request-ID retention:* `ShiftRequests` (Phase 8.2) keeps every request ID; a retention rule (for example, delete IDs older than the longest client retry window) is not implemented.
