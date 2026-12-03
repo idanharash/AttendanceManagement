@@ -1,5 +1,7 @@
 # Attendance Management
 
+[![CI](https://github.com/idanharash/AttendanceManagement/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/idanharash/AttendanceManagement/actions/workflows/ci.yml?query=branch%3Amain)
+
 A multi-tenant clock-in / clock-out system. Companies manage their own employees; every attendance timestamp comes from an external time API in the company's time zone.
 
 > Status: complete (Phases 0–7). Built and verified phase by phase with Claude Code; see [docs/ai-workflow](docs/ai-workflow/). The system is not production-ready: [DECISIONS.md](DECISIONS.md) section 9 lists what is in the code and what is still missing before paying customers.
