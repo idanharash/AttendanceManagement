@@ -1,0 +1,21 @@
+# Keep the build context small and free of secrets and local build output.
+**/bin/
+**/obj/
+**/node_modules/
+src/Attendance.Api/wwwroot/
+.git/
+.vs/
+.vscode/
+.idea/
+.claude/
+TestResults/
+tests/
+docs/
+**/*.user
+.env
+.env.*
+!.env.example
+*.pfx
+.certs/
+**/appsettings.*.local.json
+*.docx

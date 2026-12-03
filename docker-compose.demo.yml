@@ -1,0 +1,71 @@
+# Reviewer demo: the whole application with Docker only, no .NET, Node.js, API keys or configuration.
+#   docker compose -f docker-compose.demo.yml up --build      then open https://localhost:8443
+# Separate from the development setup (docker-compose.yml, .env, user-secrets): its own project name, SQL Server,
+# database and volumes. Runs the API in the "Demo" environment: demo accounts are seeded and, unless
+# TIME_PROVIDERS_MODE=External is set with both provider API keys, time is simulated and marked in the UI.
+name: attendance-demo
+
+x-database: &database
+  # Demo-only credentials, not a secret: this SQL Server publishes no port and is reachable only by the
+  # containers of this stack. Override with DEMO_SA_PASSWORD.
+  ConnectionStrings__Attendance: "Server=sqlserver;Database=AttendanceDemo;User Id=sa;Password=${DEMO_SA_PASSWORD:-Demo-SqlServer-2026};TrustServerCertificate=True"
+
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${DEMO_SA_PASSWORD:-Demo-SqlServer-2026}
+    volumes:
+      - sqlserver-data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "SQLCMDPASSWORD=\"$$MSSQL_SA_PASSWORD\" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -Q 'SELECT 1' -b -o /dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 20s
+
+  # Certificate, volume ownership and migrations; exits when done.
+  init:
+    build:
+      context: .
+      target: init
+    environment:
+      <<: *database
+    volumes:
+      - certs:/certs
+      - keys:/keys
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      target: runtime
+    image: attendance-api:demo
+    environment:
+      <<: *database
+      ASPNETCORE_ENVIRONMENT: Demo
+      ASPNETCORE_URLS: https://+:8443
+      ASPNETCORE_HTTP_PORTS: ""   # the base image sets 8080; HTTPS only
+      Kestrel__Certificates__Default__Path: /certs/localhost.pem
+      Kestrel__Certificates__Default__KeyPath: /certs/localhost.key
+      # Simulated time by default. For the real providers: TIME_PROVIDERS_MODE=External and both keys.
+      TimeProviders__Mode: ${TIME_PROVIDERS_MODE:-Demo}
+      TimeProviders__IpGeolocation__ApiKey: ${IPGEOLOCATION_API_KEY:-}
+      TimeProviders__TimeZoneDb__ApiKey: ${TIMEZONEDB_API_KEY:-}
+    ports:
+      - "127.0.0.1:${DEMO_HTTPS_PORT:-8443}:8443" # this machine only
+    volumes:
+      - certs:/certs:ro
+      - keys:/home/app/.aspnet/DataProtection-Keys # sign-in sessions survive restarts
+    depends_on:
+      init:
+        condition: service_completed_successfully
+
+volumes:
+  sqlserver-data:
+  certs:
+  keys:
