@@ -21,6 +21,9 @@ public sealed class ShiftCorrectionService(IShiftRepository shifts, ICurrentTena
     public static readonly Error ShiftChanged = Error.Conflict("shift_changed",
         "The shift was changed since it was shown. Reload the report and try again.");
 
+    public static readonly Error ShiftOverlap = Error.Conflict("shift_overlap",
+        "The corrected times overlap another shift of this employee.");
+
     public async Task<Result<CorrectedShift>> CorrectAsync(
         Guid administratorId, Guid shiftId, DateTime clockInLocal, DateTime clockOutLocal, string? reason, byte[] expectedRowVersion,
         CancellationToken cancellationToken)
@@ -55,6 +58,9 @@ public sealed class ShiftCorrectionService(IShiftRepository shifts, ICurrentTena
             errors["reason"] = [$"A reason of at most {ShiftCorrection.ReasonMaxLength} characters is required."];
         if (errors.Count > 0)
             return Invalid(errors);
+        // Checked, not locked: a concurrent clock-in or correction of the same employee is not serialized (DECISIONS 8).
+        if (await shifts.HasOverlappingShiftAsync(shift.EmployeeId, shift.Id, clockInUtc!.Value, clockOutUtc!.Value, cancellationToken))
+            return ShiftOverlap;
 
         shift.Correct(administratorId, now, reason!, clockInUtc!.Value, clockOutUtc!.Value);
 

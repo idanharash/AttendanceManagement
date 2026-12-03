@@ -18,6 +18,13 @@ public interface IShiftRepository
     Task<Shift?> GetShiftAsync(Guid shiftId, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Whether another shift of the employee (not <paramref name="excludedShiftId"/>) overlaps [fromUtc, toUtc]; touching
+    /// boundaries do not overlap. A closed shift covers its clock-in to its clock-out, an open shift its clock-in onwards,
+    /// an incomplete shift (no known end) only the instant of its clock-in.
+    /// </summary>
+    Task<bool> HasOverlappingShiftAsync(Guid employeeId, Guid excludedShiftId, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken);
+
+    /// <summary>
     /// The row version of a loaded or saved shift (opaque bytes). A save fails with
     /// <see cref="SaveOutcome.ConcurrencyConflict"/> if the row has changed since this version was read.
     /// </summary>

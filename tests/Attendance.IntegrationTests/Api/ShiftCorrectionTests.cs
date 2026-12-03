@@ -182,8 +182,7 @@ public sealed class ShiftCorrectionTests : IAsyncDisposable
     {
         var tenant = await _app.CreateTenantAsync();
         var original = DateTime.Parse(clockInUtc, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal);
-        _app.Time.Enqueue(original, original.AddHours(1));
-        var shiftId = await IncompleteShiftAsync(tenant);
+        var shiftId = await IncompleteShiftAsync(tenant, original);
         using var admin = await SignedInAsync(tenant.Admin);
 
         using var response = await CorrectAsync(admin, shiftId, sentBack, clockOut, "Clock-out only", await ReportRowVersionAsync(admin, shiftId));
@@ -232,6 +231,7 @@ public sealed class ShiftCorrectionTests : IAsyncDisposable
     {
         var tenant = await _app.CreateTenantAsync();
         using var admin = await SignedInAsync(tenant.Admin);
+        _app.Time.Enqueue(Utc(2026, 12, 1, 7), Utc(2026, 12, 2, 7));
         (await admin.ClockInAsync(Guid.NewGuid())).Dispose();
         (await admin.ClockInAsync(Guid.NewGuid(), await admin.OpenShiftIdAsync())).Dispose(); // the first becomes Incomplete
         var shiftId = (await _db.ShiftsInDatabaseAsync(tenant.Id, tenant.Admin.Id)).First().Id;
@@ -279,8 +279,108 @@ public sealed class ShiftCorrectionTests : IAsyncDisposable
         Assert.DoesNotContain("rowVersion", await current.Content.ReadAsStringAsync(Ct), StringComparison.OrdinalIgnoreCase);
     }
 
-    private async Task<Guid> IncompleteShiftAsync(TestTenant tenant)
+    // The shift corrected below: 2026-12-02 09:00-17:00 in Zurich. Its neighbour: 2026-12-03 09:00-17:00 (local times).
+    public static TheoryData<string, string, HttpStatusCode> NextToAClosedShift => new()
     {
+        { "2026-12-03T12:00", "2026-12-03T18:00", HttpStatusCode.Conflict }, // starts inside the neighbour
+        { "2026-12-03T06:00", "2026-12-03T10:00", HttpStatusCode.Conflict }, // ends inside it
+        { "2026-12-03T08:00", "2026-12-03T18:00", HttpStatusCode.Conflict }, // contains it
+        { "2026-12-03T10:00", "2026-12-03T11:00", HttpStatusCode.Conflict }, // inside it
+        { "2026-12-03T09:00", "2026-12-03T17:00", HttpStatusCode.Conflict }, // the same times
+        { "2026-12-03T06:00", "2026-12-03T09:00", HttpStatusCode.OK },       // ends when the neighbour starts
+        { "2026-12-03T17:00", "2026-12-03T20:00", HttpStatusCode.OK },       // starts when the neighbour ends
+        { "2026-12-02T08:00", "2026-12-02T18:00", HttpStatusCode.OK },       // over its own previous times
+    };
+
+    [Theory]
+    [MemberData(nameof(NextToAClosedShift))]
+    public async Task A_correction_may_not_overlap_another_closed_shift_of_the_employee(string clockIn, string clockOut, HttpStatusCode expected)
+    {
+        var tenant = await _app.CreateTenantAsync();
+        using var employee = await SignedInAsync(tenant.Employee);
+        var shiftId = await ClosedShiftAsync(employee, Utc(2026, 12, 2, 8), Utc(2026, 12, 2, 16));
+        await ClosedShiftAsync(employee, Utc(2026, 12, 3, 8), Utc(2026, 12, 3, 16));
+        using var admin = await SignedInAsync(tenant.Admin);
+
+        using var response = await CorrectAsync(admin, shiftId, clockIn, clockOut, "Overlap check", await ReportRowVersionAsync(admin, shiftId));
+
+        Assert.Equal(expected, response.StatusCode);
+        if (expected == HttpStatusCode.Conflict)
+        {
+            Assert.Equal("shift_overlap", await response.ProblemCodeAsync());
+            Assert.Empty(await CorrectionsInDatabaseAsync(tenant.Id, shiftId));
+        }
+    }
+
+    [Theory]
+    [InlineData("2026-12-03T10:00", HttpStatusCode.Conflict)] // after the open shift's clock-in
+    [InlineData("2026-12-03T09:00", HttpStatusCode.OK)]       // at its clock-in
+    public async Task A_correction_may_not_reach_into_an_open_shift(string clockOut, HttpStatusCode expected)
+    {
+        var tenant = await _app.CreateTenantAsync();
+        using var employee = await SignedInAsync(tenant.Employee);
+        var shiftId = await ClosedShiftAsync(employee, Utc(2026, 12, 2, 8), Utc(2026, 12, 2, 16));
+        _app.Time.Enqueue(Utc(2026, 12, 3, 8));
+        (await employee.ClockInAsync(Guid.NewGuid())).Dispose(); // open since 2026-12-03 09:00 in Zurich
+        using var admin = await SignedInAsync(tenant.Admin);
+
+        using var response = await CorrectAsync(admin, shiftId, "2026-12-02T09:00", clockOut, "Overlap check", await ReportRowVersionAsync(admin, shiftId));
+
+        Assert.Equal(expected, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("2026-12-03T12:00", HttpStatusCode.Conflict)] // past the incomplete shift's clock-in
+    [InlineData("2026-12-03T09:00", HttpStatusCode.OK)]       // at its clock-in: an incomplete shift is only that instant
+    public async Task A_correction_may_not_cover_the_clock_in_of_an_incomplete_shift(string clockOut, HttpStatusCode expected)
+    {
+        var tenant = await _app.CreateTenantAsync();
+        using var employee = await SignedInAsync(tenant.Employee);
+        var shiftId = await ClosedShiftAsync(employee, Utc(2026, 12, 2, 8), Utc(2026, 12, 2, 16));
+        _app.Time.Enqueue(Utc(2026, 12, 3, 8), Utc(2026, 12, 4, 8));
+        (await employee.ClockInAsync(Guid.NewGuid())).Dispose();
+        (await employee.ClockInAsync(Guid.NewGuid(), (await employee.OpenShiftIdAsync())!.Value)).Dispose(); // the 12-03 shift becomes Incomplete
+        using var admin = await SignedInAsync(tenant.Admin);
+
+        using var response = await CorrectAsync(admin, shiftId, "2026-12-02T09:00", clockOut, "Overlap check", await ReportRowVersionAsync(admin, shiftId));
+
+        Assert.Equal(expected, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Shifts_of_another_employee_or_another_company_at_the_same_times_do_not_count()
+    {
+        var tenant = await _app.CreateTenantAsync();
+        var other = await _app.CreateTenantAsync();
+        using var employee = await SignedInAsync(tenant.Employee);
+        var shiftId = await ClosedShiftAsync(employee, Utc(2026, 12, 2, 8), Utc(2026, 12, 2, 16));
+        using var admin = await SignedInAsync(tenant.Admin);
+        await ClosedShiftAsync(admin, Utc(2026, 12, 3, 8), Utc(2026, 12, 3, 16)); // the admin's own shift
+        using (var otherEmployee = await SignedInAsync(other.Employee))
+            await ClosedShiftAsync(otherEmployee, Utc(2026, 12, 3, 8), Utc(2026, 12, 3, 16));
+
+        using var response = await CorrectAsync(admin, shiftId, "2026-12-03T09:00", "2026-12-03T17:00", "Moved", await ReportRowVersionAsync(admin, shiftId));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    private async Task<Guid> ClosedShiftAsync(ApiClient client, DateTime clockInUtc, DateTime clockOutUtc)
+    {
+        _app.Time.Enqueue(clockInUtc, clockOutUtc);
+        (await client.ClockInAsync(Guid.NewGuid())).Dispose();
+        var id = (await client.OpenShiftIdAsync())!.Value;
+        (await client.ClockOutAsync(Guid.NewGuid(), id)).Dispose();
+        return id;
+    }
+
+    /// <summary>
+    /// An incomplete shift (clock-in 2026-12-01 08:00 in Zurich unless given); the employee's next shift, still open,
+    /// starts a day later, so correcting the incomplete one within that day does not overlap it.
+    /// </summary>
+    private async Task<Guid> IncompleteShiftAsync(TestTenant tenant, DateTime? clockInUtc = null)
+    {
+        var clockIn = clockInUtc ?? Utc(2026, 12, 1, 7);
+        _app.Time.Enqueue(clockIn, clockIn.AddDays(1));
         using var employee = await SignedInAsync(tenant.Employee);
         (await employee.ClockInAsync(Guid.NewGuid())).Dispose();
         var first = (await employee.OpenShiftIdAsync())!.Value;
@@ -332,6 +432,8 @@ public sealed class ShiftCorrectionTests : IAsyncDisposable
         }
 
         public byte[] RowVersionOf(Shift shift) => inner.RowVersionOf(shift);
+        public Task<bool> HasOverlappingShiftAsync(Guid employeeId, Guid excludedShiftId, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken) =>
+            inner.HasOverlappingShiftAsync(employeeId, excludedShiftId, fromUtc, toUtc, cancellationToken);
         public Task<IReadOnlyList<ShiftCorrectionRow>> GetCorrectionsAsync(Guid shiftId, CancellationToken cancellationToken) =>
             inner.GetCorrectionsAsync(shiftId, cancellationToken);
         public Task<ShiftRequestMatch?> FindByRequestIdAsync(Guid employeeId, Guid requestId, CancellationToken cancellationToken) =>

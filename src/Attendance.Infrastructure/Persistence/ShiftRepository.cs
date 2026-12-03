@@ -28,6 +28,15 @@ internal sealed class ShiftRepository(AttendanceDbContext db) : IShiftRepository
     public async Task<Shift?> GetShiftAsync(Guid shiftId, CancellationToken cancellationToken) =>
         await db.Shifts.SingleOrDefaultAsync(s => s.Id == shiftId, cancellationToken);
 
+    public Task<bool> HasOverlappingShiftAsync(
+        Guid employeeId, Guid excludedShiftId, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken) =>
+        db.Shifts.AnyAsync(s =>
+            s.EmployeeId == employeeId && s.Id != excludedShiftId && s.ClockInUtc < toUtc
+            && (s.Status == ShiftStatus.Open
+                || (s.Status == ShiftStatus.Closed && s.ClockOutUtc > fromUtc)
+                || (s.Status == ShiftStatus.Incomplete && s.ClockInUtc > fromUtc)),
+            cancellationToken);
+
     // The current value: as read when the shift was loaded, and the new value after a save. EF uses the value read
     // as the original value in the UPDATE's WHERE clause.
     public byte[] RowVersionOf(Shift shift) =>

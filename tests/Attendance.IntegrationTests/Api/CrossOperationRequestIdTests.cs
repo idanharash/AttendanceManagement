@@ -99,6 +99,8 @@ public sealed class CrossOperationRequestIdTests(SqlServerFixture db)
         public Task<Shift?> GetOpenShiftAsync(Guid employeeId, CancellationToken cancellationToken) => inner.GetOpenShiftAsync(employeeId, cancellationToken);
         public Task<Shift?> GetShiftAsync(Guid shiftId, CancellationToken cancellationToken) => inner.GetShiftAsync(shiftId, cancellationToken);
         public byte[] RowVersionOf(Shift shift) => inner.RowVersionOf(shift);
+        public Task<bool> HasOverlappingShiftAsync(Guid employeeId, Guid excludedShiftId, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken) =>
+            inner.HasOverlappingShiftAsync(employeeId, excludedShiftId, fromUtc, toUtc, cancellationToken);
         public Task<IReadOnlyList<ShiftCorrectionRow>> GetCorrectionsAsync(Guid shiftId, CancellationToken cancellationToken) =>
             inner.GetCorrectionsAsync(shiftId, cancellationToken);
         public void Add(Shift shift) => inner.Add(shift);
