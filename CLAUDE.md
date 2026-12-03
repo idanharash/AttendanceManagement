@@ -27,7 +27,7 @@ tests/Attendance.IntegrationTests  real API in memory (WebApplicationFactory), r
 - **API:** controllers deriving from `ApiControllerBase`. Expected failures are `Result`/`Error` from the Application layer, mapped to problem responses; exceptions only for bugs. Every endpoint requires a session unless `[AllowAnonymous]`; every unsafe method is CSRF-checked by the global `ValidateCsrfTokenFilter`.
 - **Identity writes** that must be atomic use one `SaveChanges` (Identity's `AutoSaveChanges = false`), not an explicit transaction around Identity's own saves: that deadlocked under concurrency.
 - **Concurrency:** call the time provider before touching the database; rely on unique indexes, check constraints and `rowversion`; one `SaveChanges` per operation, explicit transactions only when needed.
-- **Idempotency:** look up the request ID before calling the time provider, so a replay works even when both providers are down.
+- **Idempotency:** look up the request ID before calling the time provider, so a replay works even when both providers are down. Request IDs live only in `ShiftRequests` (primary key per tenant, employee and request ID, whatever the operation); `Shift.Open` and `Shift.ClockOut` record them, saved in the same `SaveChanges` as the shift.
 - No business rules that the assignment does not define (for example, no maximum shift duration).
 - Logs and metrics: never log bodies, cookies, credentials or keys; never use `TenantId`/`UserId` as metric tags (log scope only).
 - Never commit secrets: `.env`, user-secrets and the time provider API keys stay outside Git. Provider request URLs carry the key: never log a URL, response body or HttpRequestException of a time provider.

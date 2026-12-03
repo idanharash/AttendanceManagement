@@ -33,7 +33,7 @@ Every requirement of the home assignment, where it is met, and what proves it. C
 | One record per shift, one open shift per employee by a filtered unique index | `ShiftConstraintTests` |
 | UTC storage, company time zone, overnight shifts and DST | `LocalTimeTests`, `AttendanceReportTests` (overnight shift across a DST change) |
 | Forgotten clock-out: confirmation, previous shift `Incomplete`, no invented clock-out | `AttendanceTests` (confirmation tests), `ShiftTests` |
-| Client idempotency keys stored in the Shift table; correctness under concurrency | `AttendanceTests` (replay, scoping, reuse), `AttendanceConcurrencyTests`, load test integrity checks |
+| Client idempotency keys (stored in the Shift table until Phase 8.2, now in `ShiftRequests`); correctness under concurrency | `AttendanceTests` (replay, scoping, reuse), `AttendanceConcurrencyTests`, `CrossOperationRequestIdTests`, `ShiftRequestsMigrationTests`, load test integrity checks |
 | Primary and fallback provider; both fail → 503 without changing data | `FallbackTimeProviderTests`, `AttendanceTests` (`When_no_time_is_available_nothing_is_written...`), `HealthTests` (provider outage) |
 | Unit and integration tests against real SQL Server; concurrency, idempotency, tenant isolation, failures | 219 .NET tests (217 run, 2 live provider tests opt-in; Testcontainers SQL Server) and 44 Vitest tests |
 | Load tests | [load-test report](load-test/report.md) |
