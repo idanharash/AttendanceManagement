@@ -7,7 +7,7 @@ After Phase 7 the user reviewed the system again and opened Phase 8 with a list 
 2. 8.2 Cross-operation request-ID uniqueness enforced by the database (`ShiftRequests` table).
 3. 8.3 A minimal administrator shift correction with authorization, validation and audit history.
 4. 8.4 A production Dockerfile, an image, and a verified containerized run.
-5. 8.5 UI styling aligned with Rivhit's website.
+5. 8.5 UI styling aligned with Rivhit's website; added with it: administrator corrections may not overlap another shift.
 6. 8.6 Horizontal scaling limitations and production requirements (documentation).
 7. 8.7 Future enhancements: break management, password reset, tenant onboarding (documentation only).
 8. 8.8 Final regression tests, end-to-end verification and documentation.
@@ -129,7 +129,26 @@ Working rules from the user: one item at a time; inspect before proposing; prese
 
 **End-to-end from a clean Docker state** (no SDK, ASP.NET or Node images cached): `docker compose -f docker-compose.demo.yml build --no-cache` 322 s; `up -d` healthy after 52 s. `init` generated the certificate and applied the four migrations; the API seeded 2 tenants and 4 users in the `Demo` environment; `/health/ready` healthy; the API process runs as UID 1654; only `127.0.0.1:8443` is published, SQL Server publishes nothing. Through `https://localhost:8443` with the Zurich demo accounts: the UI served; both logins 204; `simulatedTime: true`; clock-in 200 with `demo-clock`, the replay 200, clock-out 200; the employee's report 403; the admin's correction 200 and its history. After `down` and `up` (volumes kept): `init` applied no migration, the earlier session cookies still worked (persisted Data Protection keys), the corrected shift and its audit row were still there. The image contains no `.env`, certificate or user-secrets file; the development database was untouched (9 shifts, 2 corrections). The built-in browser does not accept the self-signed certificate, so the UI and its banner are checked by the user.
 
-## Corrections during 8.2, 8.3 and 8.4
+## 8.5 No overlapping corrections, and UI styling
+**User request:** UI styling inspired by Rivhit's website (rivhit.co.il) without its logo or branding, plus one functional correction: an administrator correction must not create overlapping shifts for the same employee (the corrected shift excluded, closed and open shifts handled, touching boundaries allowed), with focused regression tests and no new locking or architecture. Separate commits.
+
+**Plan (Claude), approved as proposed:**
+- Overlap: one repository query (`HasOverlappingShiftAsync`) after the input validation; a closed shift covers clock-in to clock-out, an open one its clock-in onwards, an incomplete one only the instant of its clock-in (its end is unknown; approved by the user); 409 `shift_overlap`. The race with a concurrent clock-in or correction is documented, not locked.
+- Style: taken from rivhit.co.il (deep navy `#1a1537`, orange `#ff6600`, a yellow strip, white cards, pill buttons). Navy text on orange buttons (white on that orange is 2.9:1, below WCAG AA). The system font kept instead of Rubik (no Google Fonts request, no new dependency; approved).
+
+**Implemented:**
+- `IShiftRepository.HasOverlappingShiftAsync` and its EF query (tenant query filter, served by `IX_Shifts_Employee_ClockIn`); `ShiftCorrectionService.ShiftOverlap`; the two test decorators forward the new method. DECISIONS 5c, 6, 8; README API table.
+- `styles.css` rewritten with the new palette (navy top bar with tabs, orange active tab and primary buttons, yellow demo strip, login card with a navy title band, cards with a soft shadow, table header row, dialog with an orange top rule); `App.tsx`: the header and tabs wrapped in a full-width `topbar` (no text, role or behaviour change). DECISIONS 5a.
+
+**Tests:**
+- `ShiftCorrectionTests`: next to a closed shift (starts inside, ends inside, contains, inside, the same times: 409 and no audit row; touching before, touching after, over its own previous times: 200); an open shift (clock-out after its clock-in 409, at it 200); an incomplete shift (covering its clock-in 409, ending at it 200); the admin's own shift and another company's shift at the same times do not count.
+- The existing correction tests built an incomplete shift whose next shift opened one second later, so correcting it to 17:00 now overlapped that open shift (7 failures, the rule working as intended). The fixture now opens the next shift a day later.
+
+**Results:** `dotnet build` 0 warnings; the full .NET suite 312: 310 passed, 2 skipped (live provider tests, opt-in), 0 failed; Vitest 52 passed (no UI test change needed); web build clean.
+
+**UI check:** the Vite dev server with a temporary proxy to the running Docker demo API (the built-in browser accepts `http://localhost:5173`, not the self-signed HTTPS certificate); the config file was deleted afterwards. Screenshots at 1280x800: login, Clock (before and after clocking in, with the demo strip), the report, the correction dialog; and the report at 375 px (tabs scroll sideways, filters stack). The demo API still ran the 8.4 image, so the overlap rule was checked by the tests, not in that run.
+
+## Corrections during 8.2 to 8.5
 | What went wrong | Caught by | Fix |
 |---|---|---|
 | EF scaffolded the migration with the columns dropped first, before any data could be copied | Review of the scaffolded migration | Rewritten in a safe order: create, check, copy, verify, then drop |
@@ -143,3 +162,5 @@ Working rules from the user: one item at a time; inspect before proposing; prese
 | 8.4: the first plan still needed the .NET SDK (host certificate) and provider keys on the reviewer's machine | The user's review of the plan | Revised to Docker only: certificate made in the `init` container, simulated time in the isolated `Demo` environment |
 | 8.4: the Development case of the demo-mode startup test failed connecting to the database, because Development migrates and seeds before options are validated | `DemoModeTests` | The test uses the real Testcontainers database |
 | 8.4: the API logged "Overriding HTTP_PORTS '8080'" (set by the base image) | Container logs during the end-to-end run | `ASPNETCORE_HTTP_PORTS` cleared in the demo compose file |
+| 8.5: the new overlap rule failed 7 existing correction tests: their incomplete shift was followed one second later by an open shift, so the correction to 17:00 overlapped it | `ShiftCorrectionTests` | The fixture opens the next shift a day later; the rule is unchanged |
+| 8.5: running Prettier without the project's settings reformatted all of `App.tsx` (quotes, line width) | `git diff` before testing | Reverted; the edit redone by hand in the existing style |

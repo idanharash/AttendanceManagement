@@ -120,6 +120,7 @@ Status: complete for the assignment (phases 0–7: skeleton and configuration; d
   - **Never another user's operation:** only the signed-in user's own key (tenant and user from the session) is read. A different user signing in on the same tab does not see, resume or remove it.
   - **401** returns to the login screen and keeps the operation; when the same user signs in again it is shown with Retry and Discard. **Sign out** removes the signed-in user's own unresolved operations (an explicit end of the session; the server state is unaffected).
   - `sessionStorage` is per tab and is cleared when the tab closes; if it is unavailable, operations still work but cannot be resumed after a refresh.
+- **Visual style (Phase 8.5):** inspired by rivhit.co.il (navy header bar, orange accent, yellow strip, white cards, pill buttons), in `styles.css` only, without their logo or branding. Text on orange is navy, since white on that orange fails WCAG contrast. The system font stack is kept: Rubik would need Google Fonts (a request to a third party from every client) or a new dependency.
 
 ## 5b. Operations: logs, metrics, health, rate limiting, load test (Phase 6)
 - **Logs:** one JSON object per line on the console outside Development (`Logging:Console:FormatterName`; Development keeps the readable format). Every entry carries `TraceId` and `SpanId`; requests of signed-in users add `TenantId` and `UserId` (IDs only, never names or emails). One request log line per request with method, path, status and duration only.

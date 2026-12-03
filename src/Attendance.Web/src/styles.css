@@ -1,16 +1,25 @@
+/*
+ * Visual style inspired by rivhit.co.il (Phase 8.5): a deep navy header, an orange accent, a yellow announcement strip,
+ * white cards on light grey and pill-shaped buttons. No logo or branding of theirs is used. Text on orange is navy, not
+ * white: white on this orange is below the WCAG contrast minimum.
+ */
 :root {
-  --bg: #f5f6f8;
+  --navy: #1a1537;
+  --navy-soft: #2c2554;
+  --orange: #ff6600;
+  --orange-hover: #f05f00;
+  --yellow: #ffd400;
+  --bg: #f3f4f8;
   --panel: #ffffff;
-  --text: #1d2330;
-  --muted: #646b7a;
-  --border: #d9dde5;
-  --accent: #2456c7;
-  --accent-text: #ffffff;
+  --text: #1d1b2e;
+  --muted: #5d6075;
+  --border: #dfe1ea;
   --ok: #1d7a43;
   --ok-bg: #e7f5ec;
   --error: #b42318;
   --error-bg: #fdecea;
   --warn-bg: #fff6e0;
+  --shadow: 0 2px 10px rgba(26, 21, 55, 0.08);
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   color: var(--text);
   background: var(--bg);
@@ -29,10 +38,11 @@ h1,
 h2,
 h3 {
   margin: 0 0 0.75rem;
+  color: var(--navy);
 }
 
 h2 {
-  font-size: 1.25rem;
+  font-size: 1.3rem;
 }
 
 h3 {
@@ -43,17 +53,38 @@ h3 {
 .app {
   max-width: 1100px;
   margin: 0 auto;
-  padding: 1rem;
+  padding: 1.5rem 1rem;
 }
 
+/* Yellow announcement strip across the top of the page. */
 .demo-banner {
-  margin: 0 0 0.75rem;
-  padding: 0.5rem 0.75rem;
-  border-radius: 6px;
-  background: #fff4ce;
-  border: 1px solid #e0b400;
-  color: #4a3b00;
+  margin: 0;
+  padding: 0.5rem 1rem;
+  background: var(--yellow);
+  color: var(--navy);
   font-size: 0.9rem;
+  font-weight: 500;
+  text-align: center;
+}
+
+/* Full-width navy bar with the company, the user and the section tabs. */
+.topbar {
+  background: var(--navy);
+  color: #ffffff;
+}
+
+.topbar-inner {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 0.75rem 1rem 0;
+}
+
+.topbar .muted {
+  color: #c9c6e0;
+}
+
+.topbar strong {
+  font-size: 1.1rem;
 }
 
 header {
@@ -62,11 +93,7 @@ header {
   gap: 0.5rem;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 0.75rem;
-}
-
-header .user button {
-  white-space: nowrap;
+  margin-bottom: 0.5rem;
 }
 
 header .user {
@@ -75,19 +102,29 @@ header .user {
   align-items: center;
 }
 
+header .user button {
+  white-space: nowrap;
+  background: transparent;
+  border-color: #ffffff;
+  color: #ffffff;
+}
+
+header .user button:hover {
+  background: var(--navy-soft);
+}
+
 nav {
   display: flex;
   gap: 0.25rem;
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 1rem;
   overflow-x: auto;
 }
 
 .panel {
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 1.25rem;
+  border-radius: 12px;
+  padding: 1.5rem;
+  box-shadow: var(--shadow);
 }
 
 .muted {
@@ -101,12 +138,16 @@ nav {
 
 button {
   font: inherit;
-  padding: 0.45rem 0.9rem;
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  padding: 0.45rem 1.1rem;
+  border: 1.5px solid var(--navy);
+  border-radius: 999px;
   background: var(--panel);
-  color: var(--text);
+  color: var(--navy);
   cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  background: #eeedf5;
 }
 
 button:disabled {
@@ -115,26 +156,41 @@ button:disabled {
 }
 
 button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-text);
+  background: var(--orange);
+  border-color: var(--orange);
+  color: var(--navy);
+  font-weight: 600;
+}
+
+button.primary:hover:not(:disabled) {
+  background: var(--orange-hover);
+  border-color: var(--orange-hover);
 }
 
 button.big {
-  font-size: 1.15rem;
-  padding: 0.8rem 2rem;
+  font-size: 1.2rem;
+  padding: 0.85rem 2.5rem;
 }
 
+/* Section tabs on the navy bar: white text, an orange underline for the current one. */
 button.tab {
   white-space: nowrap;
   border: none;
   border-bottom: 3px solid transparent;
   border-radius: 0;
   background: none;
+  color: #e4e2f0;
+  padding: 0.6rem 1rem;
+}
+
+button.tab:hover:not(:disabled) {
+  background: var(--navy-soft);
+  color: #ffffff;
 }
 
 button.tab.active {
-  border-bottom-color: var(--accent);
+  border-bottom-color: var(--orange);
+  color: #ffffff;
   font-weight: 600;
 }
 
@@ -142,19 +198,29 @@ button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--navy);
   outline-offset: 2px;
+}
+
+.topbar button:focus-visible {
+  outline-color: var(--orange);
 }
 
 input,
 select,
 textarea {
   font: inherit;
-  padding: 0.4rem 0.5rem;
+  padding: 0.45rem 0.6rem;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--panel);
   color: var(--text);
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--orange);
 }
 
 label {
@@ -162,6 +228,7 @@ label {
   flex-direction: column;
   gap: 0.25rem;
   font-size: 0.9rem;
+  font-weight: 500;
 }
 
 .stack {
@@ -185,6 +252,7 @@ label {
   flex-wrap: wrap;
 }
 
+/* Sign-in card with a navy title band and an orange rule. */
 .login {
   display: flex;
   justify-content: center;
@@ -194,6 +262,17 @@ label {
 .login .panel {
   width: 100%;
   max-width: 380px;
+  padding-top: 0;
+  overflow: hidden;
+}
+
+.login h1 {
+  margin: 0 -1.5rem 0.5rem;
+  padding: 1.1rem 1.5rem;
+  background: var(--navy);
+  border-bottom: 4px solid var(--orange);
+  color: #ffffff;
+  font-size: 1.5rem;
 }
 
 .status {
@@ -201,8 +280,8 @@ label {
 }
 
 .message {
-  padding: 0.5rem 0.75rem;
-  border-radius: 6px;
+  padding: 0.55rem 0.8rem;
+  border-radius: 8px;
   background: var(--bg);
 }
 
@@ -224,7 +303,7 @@ label {
 .pending {
   background: var(--warn-bg);
   border: 1px solid #f0d58c;
-  border-radius: 8px;
+  border-radius: 12px;
   padding: 0.75rem 1rem;
   margin-bottom: 0.5rem;
 }
@@ -235,16 +314,17 @@ label {
 
 .badge {
   display: inline-block;
-  padding: 0.1rem 0.5rem;
+  padding: 0.1rem 0.6rem;
   border-radius: 999px;
   font-size: 0.8rem;
+  font-weight: 500;
   background: var(--bg);
   border: 1px solid var(--border);
 }
 
 .badge.open {
-  background: #e6eefc;
-  border-color: #b6c9f2;
+  background: #fff0e5;
+  border-color: #ffc499;
 }
 
 .badge.closed {
@@ -270,9 +350,19 @@ table {
 th,
 td {
   text-align: left;
-  padding: 0.45rem 0.6rem;
+  padding: 0.55rem 0.7rem;
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
+}
+
+th {
+  background: #f0f1f7;
+  color: var(--navy);
+  font-weight: 600;
+}
+
+tbody tr:hover td {
+  background: #fafafd;
 }
 
 td.time {
@@ -282,7 +372,7 @@ td.time {
 .backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(20, 24, 33, 0.45);
+  background: rgba(26, 21, 55, 0.55);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -291,12 +381,14 @@ td.time {
 
 .dialog {
   background: var(--panel);
-  border-radius: 8px;
-  padding: 1.25rem;
+  border-radius: 12px;
+  border-top: 4px solid var(--orange);
+  padding: 1.5rem;
   max-width: 460px;
   max-height: 90vh;
   overflow-y: auto;
   width: 100%;
+  box-shadow: 0 10px 30px rgba(26, 21, 55, 0.25);
 }
 
 .dialog .actions {

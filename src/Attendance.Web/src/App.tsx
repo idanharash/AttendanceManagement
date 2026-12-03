@@ -63,46 +63,50 @@ export function App() {
 
   const isAdmin = me.role === 'CompanyAdmin';
   return (
-    <div className="app">
+    <>
       {me.simulatedTime && (
         <p className="demo-banner" role="status">
           Demo Mode — Simulated Time Provider. Clock times come from the server clock (source “demo-clock”), not from
           the external time APIs.
         </p>
       )}
-      <header>
-        <div>
-          <strong>{me.tenantName}</strong>
-          <span className="muted"> · times in {me.timeZoneId}</span>
+      <div className="topbar">
+        <div className="topbar-inner">
+          <header>
+            <div>
+              <strong>{me.tenantName}</strong>
+              <span className="muted"> · times in {me.timeZoneId}</span>
+            </div>
+            <div className="user">
+              <span>
+                {me.fullName} <span className="muted">({isAdmin ? 'Company admin' : 'Employee'})</span>
+              </span>
+              <button type="button" onClick={() => void logout()}>
+                Sign out
+              </button>
+            </div>
+          </header>
+          <nav aria-label="Sections">
+            {TABS.filter((t) => isAdmin || !t.adminOnly).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className={tab === t.id ? 'tab active' : 'tab'}
+                aria-current={tab === t.id ? 'page' : undefined}
+                onClick={() => setTab(t.id)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </nav>
         </div>
-        <div className="user">
-          <span>
-            {me.fullName} <span className="muted">({isAdmin ? 'Company admin' : 'Employee'})</span>
-          </span>
-          <button type="button" onClick={() => void logout()}>
-            Sign out
-          </button>
-        </div>
-      </header>
-      <nav aria-label="Sections">
-        {TABS.filter((t) => isAdmin || !t.adminOnly).map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            className={tab === t.id ? 'tab active' : 'tab'}
-            aria-current={tab === t.id ? 'page' : undefined}
-            onClick={() => setTab(t.id)}
-          >
-            {t.label}
-          </button>
-        ))}
-      </nav>
-      <main>
+      </div>
+      <main className="app">
         {tab === 'clock' && <ClockPage me={me} />}
         {tab === 'shifts' && <MyShiftsPage me={me} />}
         {tab === 'employees' && isAdmin && <EmployeesPage me={me} />}
         {tab === 'report' && isAdmin && <ReportPage me={me} />}
       </main>
-    </div>
+    </>
   );
 }

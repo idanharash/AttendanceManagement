@@ -12,7 +12,7 @@ How this project was built with Claude Code: the user's prompts, the plans, the 
 | [Phase 5](phases/phase-5.md) | React UI |
 | [Phase 6](phases/phase-6.md) | Logs, metrics, health checks, rate limiting, CI and load test |
 | [Phase 7](phases/phase-7.md) | Final verification, the user's manual code review (three defects fixed) and delivery |
-| [Phase 8](phases/phase-8.md) | Refactoring after the delivery review, item by item (8.1: date-range edge-case validation; 8.2: request IDs in `ShiftRequests`; 8.3: administrator shift corrections; 8.4: Docker-only reviewer demo) |
+| [Phase 8](phases/phase-8.md) | Refactoring after the delivery review, item by item (8.1: date-range edge-case validation; 8.2: request IDs in `ShiftRequests`; 8.3: administrator shift corrections; 8.4: Docker-only reviewer demo; 8.5: no overlapping corrections, UI styling) |
 
 Each phase file has the same parts: the approved plan, the user's feedback (before approval and at the review), corrections to Claude with what caught them, and the verified results.
 
