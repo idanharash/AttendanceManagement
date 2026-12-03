@@ -130,13 +130,15 @@ button.tab.active {
 
 button:focus-visible,
 input:focus-visible,
-select:focus-visible {
+select:focus-visible,
+textarea:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
 input,
-select {
+select,
+textarea {
   font: inherit;
   padding: 0.4rem 0.5rem;
   border: 1px solid var(--border);
@@ -282,10 +284,21 @@ td.time {
   border-radius: 8px;
   padding: 1.25rem;
   max-width: 460px;
+  max-height: 90vh;
+  overflow-y: auto;
   width: 100%;
 }
 
 .dialog .actions {
   justify-content: flex-end;
   margin-top: 1rem;
+}
+
+.dialog label {
+  margin-top: 0.75rem;
+}
+
+.history {
+  font-size: 0.85rem;
+  padding-left: 1.1rem;
 }

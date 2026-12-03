@@ -6,7 +6,14 @@ interface Row {
   employeeName?: string;
 }
 
-export function ShiftsTable({ rows, showEmployee = false }: { rows: Row[]; showEmployee?: boolean }) {
+interface Props {
+  rows: Row[];
+  showEmployee?: boolean;
+  /** When set, closed and incomplete shifts get a Correct button (company admins). */
+  onCorrect?: (shiftId: string) => void;
+}
+
+export function ShiftsTable({ rows, showEmployee = false, onCorrect }: Props) {
   if (rows.length === 0) return <p className="muted">No shifts in this period.</p>;
   return (
     <div className="table-wrap">
@@ -19,6 +26,7 @@ export function ShiftsTable({ rows, showEmployee = false }: { rows: Row[]; showE
             <th>Duration</th>
             <th>Status</th>
             <th>Time source</th>
+            {onCorrect && <th />}
           </tr>
         </thead>
         <tbody>
@@ -35,6 +43,15 @@ export function ShiftsTable({ rows, showEmployee = false }: { rows: Row[]; showE
                 {shift.clockInSource}
                 {shift.clockOutSource && shift.clockOutSource !== shift.clockInSource ? ` / ${shift.clockOutSource}` : ''}
               </td>
+              {onCorrect && (
+                <td>
+                  {shift.status !== 'Open' && (
+                    <button type="button" onClick={() => onCorrect(shift.id)}>
+                      Correct
+                    </button>
+                  )}
+                </td>
+              )}
             </tr>
           ))}
         </tbody>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, problemMessage, type AttendanceReport, type Employee, type Me } from '../api';
+import { CorrectShiftDialog } from '../components/CorrectShiftDialog';
 import { DateRange } from '../components/DateRange';
 import { ShiftsTable } from '../components/ShiftsTable';
 import { currentMonthRange, formatDuration } from '../format';
@@ -11,6 +12,7 @@ export function ReportPage({ me }: { me: Me }) {
   const [report, setReport] = useState<AttendanceReport>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [correcting, setCorrecting] = useState<string>();
 
   useEffect(() => {
     void api.employees().then((r) => r.ok && setEmployees(r.data));
@@ -82,8 +84,23 @@ export function ReportPage({ me }: { me: Me }) {
             </div>
           )}
           <h3>Shifts</h3>
-          <ShiftsTable rows={report.shifts.map((s) => ({ shift: s.shift, employeeName: s.employeeName }))} showEmployee />
+          <ShiftsTable
+            rows={report.shifts.map((s) => ({ shift: s.shift, employeeName: s.employeeName }))}
+            showEmployee
+            onCorrect={setCorrecting}
+          />
         </>
+      )}
+      {report && correcting && (
+        <CorrectShiftDialog
+          row={report.shifts.find((s) => s.shift.id === correcting)!}
+          timeZoneId={report.timeZoneId}
+          onSaved={() => {
+            setCorrecting(undefined);
+            void load();
+          }}
+          onClose={() => setCorrecting(undefined)}
+        />
       )}
     </section>
   );

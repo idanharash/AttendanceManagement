@@ -48,6 +48,40 @@ export interface ReportShift {
   employeeName: string;
   employeeEmail: string;
   shift: Shift;
+  /** Opaque; sent back as `expectedRowVersion` with a correction. */
+  rowVersion: string;
+}
+
+/** A correction's reason, at most this many characters (the API's limit). */
+export const CORRECTION_REASON_MAX_LENGTH = 500;
+
+export interface CorrectionInput {
+  /** Local wall times in the company's time zone, "YYYY-MM-DDTHH:mm", no offset. */
+  clockInLocal: string;
+  clockOutLocal: string;
+  reason: string;
+  expectedRowVersion: string;
+}
+
+export interface CorrectedShift {
+  shift: Shift;
+  rowVersion: string;
+}
+
+export interface ShiftCorrection {
+  id: string;
+  correctedAtUtc: string;
+  correctedAtLocal: string;
+  correctedByUserId: string;
+  correctedByName: string;
+  reason: string;
+  previousStatus: ShiftStatus;
+  previousClockInLocal: string;
+  previousClockInSource: string;
+  previousClockOutLocal: string | null;
+  previousClockOutSource: string | null;
+  clockInLocal: string;
+  clockOutLocal: string;
 }
 
 export interface AttendanceReport {
@@ -151,6 +185,10 @@ export const api = {
     if (employeeId) query.set('employeeId', employeeId);
     return request<AttendanceReport>('GET', `/api/reports/attendance?${query}`);
   },
+  correctShift: (shiftId: string, input: CorrectionInput) =>
+    request<CorrectedShift>('POST', `/api/shifts/${encodeURIComponent(shiftId)}/correction`, input),
+  shiftCorrections: (shiftId: string) =>
+    request<ShiftCorrection[]>('GET', `/api/shifts/${encodeURIComponent(shiftId)}/corrections`),
 };
 
 /** A message for the user: the problem's title, plus field messages for validation errors. */
