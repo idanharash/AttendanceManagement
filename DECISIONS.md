@@ -41,6 +41,7 @@ Status: complete for the assignment (phases 0–7: skeleton and configuration; d
 ## 4. Time
 - **No server or browser clock for attendance.** Enforced at compile time: server-clock APIs are banned in Domain and Application (Roslyn BannedApiAnalyzers, error RS0030). Infrastructure and Api may still use the clock for logging, metrics and timeouts.
   - *One exception (Phase 8.3, user decision):* administrator corrections use the injected `TimeProvider` (the server clock) for the audit timestamp and to refuse future times. Neither is a clock-in or clock-out reading: corrected times are entered by an administrator and marked with the source `admin-correction`. The ban on `TimeProvider.System` and `DateTime.UtcNow` stays; only `ShiftCorrectionService` receives the injected clock, `AttendanceService` does not. Corrections therefore stay available when both providers are down (section 5c).
+  - *Demo exception (Phase 8.4, user decision):* the Docker demo (section 6b) can run without provider keys. `TimeProviders:Mode=Demo` replaces both providers with `DemoClockTimeProvider` (server clock, source `demo-clock`), and the UI shows "Demo Mode — Simulated Time Provider". Startup validation refuses this mode outside the `Demo` ASP.NET environment, so Production, Development and Testing always use the external providers. The provider lives in Infrastructure; Domain and Application are unchanged and still banned from the clock.
 - **External providers (verified live in Phase 3, 2026-12-02):** ipgeolocation.io Timezone API v3 (primary), TimeZoneDB v2.1 (fallback). Both need a free key, kept outside Git (user-secrets locally, environment variables or a secret store in production). One attempt each, 2 s per attempt (`TimeProviders:AttemptTimeout`). Both fail → 503 and no data change.
   - **ipgeolocation.io:** returns the UTC unix time with milliseconds (`current_time_unix`) and the current offset with DST. Free plan: 1,000 requests/day, commercial use allowed; paid plans from about $19/month.
   - **TimeZoneDB:** HTTPS answered in about 0.5 s. Its `timestamp` is the *local* time written as unix seconds, so UTC = `timestamp - gmtOffset`; one-second precision. Free tier: non-commercial, 1 request/second (fine for a fallback, not for production; premium about $5/month).
@@ -181,6 +182,7 @@ Status: complete for the assignment (phases 0–7: skeleton and configuration; d
 | Two admins correct the same shift, or the employee's state changes while an admin edits it | `expectedRowVersion`: the second gets 409 `shift_changed` and nothing is written (Phase 8.3) |
 | Correction to a local time skipped or repeated by DST | 400; the admin chooses a time next to it (no guessed offset) |
 | Correction while both time providers are down | Works: the server clock is used only for the audit time and the future-date check |
+| `TimeProviders:Mode=Demo` (simulated time) outside the `Demo` environment | Startup stops with a message naming the setting (`DemoModeTests`) |
 | Two admins create the same email at once | One succeeds; the unique index rejects the other, returned as 409 |
 | Role assignment fails after the user row is written | Same transaction: the user row is rolled back |
 | Admin deactivates an employee who is signed in | Session rejected at the next revalidation (within 1 minute) |
@@ -196,8 +198,18 @@ Status: complete for the assignment (phases 0–7: skeleton and configuration; d
 - **Roles** are seeded by a migration, so they exist in every environment.
 - **Development:** the API applies migrations and seeds two demo tenants at startup (`Zurich Demo AG` / `Europe/Zurich`, `New York Demo Inc` / `America/New_York`, to exercise a second zone and other DST dates), each with one admin and one employee. Seeding is idempotent.
   - The demo password is in `appsettings.Development.json`. It is committed on purpose so a reviewer can log in right after cloning; it is not a real credential and the accounts exist only in a local Development database.
+- **Demo (Docker, section 6b):** the same tenants and accounts are seeded at startup (`SeedDemoDataAsync`, idempotent) with the committed demo password in `appsettings.Demo.json`; migrations are applied by the stack's `init` container (a migration bundle), not by the API.
 - **Other environments:** migrations are never applied at startup; they are applied with an idempotent SQL script or a migration bundle as a deployment step.
   - *Why:* several instances starting at once would race on migrations, and the app's database user should not need schema rights.
+
+## 6b. Docker demo (Phase 8.4)
+Goal set by the user: a reviewer evaluates the whole application with Docker alone, without the .NET SDK, Node.js, SQL Server, provider keys or manual configuration. `docker compose -f docker-compose.demo.yml up --build` starts it; the development workflow (`docker-compose.yml`, user-secrets, `dotnet run`) is unchanged.
+- **Image (`Dockerfile`):** multi-stage. Node builds the UI, the .NET SDK publishes the API and an EF Core migration bundle; the runtime is `aspnet:10.0-noble-chiseled-extra` (no shell or package manager; `-extra` for ICU and time-zone data, which the company time zones need), running as the non-root user 1654. No secret is in the image (`.dockerignore` excludes `.env`, certificates and local settings).
+- **Stack (`docker-compose.demo.yml`, project `attendance-demo`):** SQL Server without a published port and its own volume and database (`AttendanceDemo`), never the development one; a one-shot `init` container (SDK image) that creates a self-signed `localhost` certificate on first run and applies the migrations; the API in the `Demo` environment on HTTPS, published on `127.0.0.1:8443` only.
+- **Persistent volumes:** database, certificate and Data Protection keys, so data and sessions survive `down`/`up`; `down -v` resets everything.
+- **Demo-only values, committed on purpose:** the demo password (as in Development) and a default SQL Server `sa` password, both overridable by environment variables. The stack is for one machine; it is not a deployment.
+- *Accepted for the demo:* the browser warns about the self-signed certificate (documented in the README); the Data Protection keys are stored unencrypted in their volume (the API logs "No XML encryptor configured"); the API connects as `sa`.
+- *Rejected:* a reverse proxy, a Docker build in CI (user decision), mounting a host developer certificate (needs the .NET SDK on the host).
 
 ## 7. What we chose not to do
 Payroll, vacations, employee-initiated corrections and an approval workflow (administrators correct shifts directly since Phase 8.3, section 5c), tenant self-service management, public registration, a maximum shift duration, microservices/CQRS/MediatR. For accounts: creating admins, reactivation, password change and reset (no email infrastructure).
@@ -229,7 +241,7 @@ Payroll, vacations, employee-initiated corrections and an approval workflow (adm
 - Migrations not applied at startup outside Development (section 6a); CI on every push and pull request.
 
 **Missing before paying customers:**
-- *Deployment:* no container image, hosting or release pipeline yet; the migration script or bundle must become a deployment step; TLS certificates and reverse-proxy forwarded headers are not configured.
+- *Deployment:* a container image exists for the local demo (section 6b), but no production hosting, registry or release pipeline; the demo's self-signed certificate, `sa` login and unencrypted key volume are not for production; the migration script or bundle must become a deployment step; TLS certificates and reverse-proxy forwarded headers are not configured.
 - *More than one instance:* the ASP.NET Core Data Protection keys (which protect session cookies and CSRF tokens) are kept per machine; several instances need a shared, protected key store. The login rate limit is kept in memory per instance.
 - *Secrets:* a secret store (for example Azure Key Vault) with rotation, instead of user-secrets and environment variables.
 - *Database operations:* a managed SQL Server with backups, a tested restore and a retention policy for attendance records that payroll and labour law require.

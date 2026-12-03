@@ -21,7 +21,7 @@ tests/Attendance.IntegrationTests  real API in memory (WebApplicationFactory), r
 - `Program.cs` is the only composition root. Settings are strongly typed and validated at startup; a missing setting must stop the app with a message that names the setting and never prints its value.
 
 ## Rules that must not be broken
-- **No server clock for attendance.** `DateTime.Now/UtcNow`, `DateTimeOffset.Now/UtcNow` and `TimeProvider.System` are banned in Domain and Application (`src/BannedSymbols.AttendanceClock.txt`, error RS0030). Infrastructure and Api may use the clock for logging, metrics, timeouts and similar, never to produce an attendance timestamp. Administrator corrections (`ShiftCorrectionService`) receive the injected `TimeProvider` for their audit timestamp and the future-date check only; clock-in and clock-out never do.
+- **No server clock for attendance.** `DateTime.Now/UtcNow`, `DateTimeOffset.Now/UtcNow` and `TimeProvider.System` are banned in Domain and Application (`src/BannedSymbols.AttendanceClock.txt`, error RS0030). Infrastructure and Api may use the clock for logging, metrics, timeouts and similar, never to produce an attendance timestamp. Administrator corrections (`ShiftCorrectionService`) receive the injected `TimeProvider` for their audit timestamp and the future-date check only; clock-in and clock-out never do. The one exception is the Docker demo: `TimeProviders:Mode=Demo` (`DemoClockTimeProvider`, source `demo-clock`, UI banner) is accepted only in the `Demo` ASP.NET environment, never in Production or Development.
 - **Tenancy fails closed.** Global Query Filters are the only tenant filter; with no tenant they match nothing. Repository methods take no `tenantId`. New entities get `TenantId` passed explicitly (`Shift.Open(tenantId, ...)`); the `SaveChanges` interceptor only enforces it, and `TenantId` is a concurrency token so forged detached entities cannot reach another tenant's row. No raw SQL writes outside migrations and tests. The one explicit filter is in `EmployeeRepository`.
 - **Repositories:** specific, with meaningful methods, never generic, never returning `IQueryable`. Add one only for a concrete use case.
 - **API:** controllers deriving from `ApiControllerBase`. Expected failures are `Result`/`Error` from the Application layer, mapped to problem responses; exceptions only for bugs. Every endpoint requires a session unless `[AllowAnonymous]`; every unsafe method is CSRF-checked by the global `ValidateCsrfTokenFilter`.
@@ -45,6 +45,7 @@ npm test --prefix src/Attendance.Web        # Vitest
 npm run build --prefix src/Attendance.Web   # type check + build into src/Attendance.Api/wwwroot (not committed)
 ./tests/load/run-loadtest.ps1               # load test (k6 + WireMock + own SQL Server container), ~6 min; not in CI
 docker compose --profile observability up -d   # optional Aspire dashboard for OTLP metrics
+docker compose -f docker-compose.demo.yml up --build   # reviewer demo: Docker only, https://localhost:8443, simulated time
 ```
 
 ## Web UI rules

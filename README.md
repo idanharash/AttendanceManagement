@@ -2,11 +2,35 @@
 
 [![CI](https://github.com/idanharash/AttendanceManagement/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/idanharash/AttendanceManagement/actions/workflows/ci.yml?query=branch%3Amain)
 
+## Quick start with Docker (no other tools needed)
+**Prerequisites:** [Docker Desktop](https://www.docker.com/products/docker-desktop/) (or Docker Engine with Compose v2) and Git. No .NET SDK, Node.js, SQL Server, API keys or configuration.
+
+```powershell
+git clone https://github.com/idanharash/AttendanceManagement.git
+```
+```powershell
+cd AttendanceManagement
+```
+```powershell
+docker compose -f docker-compose.demo.yml up --build
+```
+The first run downloads and builds the images (about 3–4 GB, a few minutes). When the log shows `Now listening on: https://[::]:8443`, open **https://localhost:8443**.
+
+- **Certificate warning (expected):** the demo creates its own self-signed certificate for `localhost` on the first run, so the browser warns that the connection is not private. Choose *Advanced* → *Proceed to localhost* (Chrome, Edge) or *Accept the Risk and Continue* (Firefox). The certificate stays on your machine, in a Docker volume.
+- **Sign in** with a [demo account](#demo-accounts-development-and-the-docker-demo-only) (password `Demo-Attendance-2026`), for example `admin@zurich.example.com`.
+- **Demo mode:** times come from a simulated clock, shown as "Demo Mode — Simulated Time Provider" in the UI and as the time source `demo-clock`. The application itself requires the external time APIs; only this demo stack (the `Demo` environment) may simulate them. To use the real providers instead, set `TIME_PROVIDERS_MODE=External`, `IPGEOLOCATION_API_KEY` and `TIMEZONEDB_API_KEY` (free keys, see [Prerequisites](#prerequisites)) in the shell or in `.env`, and run the same command.
+- **What runs:** SQL Server (no port published), a one-shot `init` container (certificate and database migrations), and the API with the UI on `127.0.0.1:8443` only. Data and sign-ins persist across restarts.
+- **Stop:** `docker compose -f docker-compose.demo.yml down`. **Reset** (delete the demo data, certificate and sessions): add `-v`.
+- If port 8443 is taken, set `DEMO_HTTPS_PORT` (for example `$env:DEMO_HTTPS_PORT = "9443"`) before `up`.
+
+The demo stack is separate from the development setup below: its own containers, database and volumes.
+
+## About
 A multi-tenant clock-in / clock-out system. Companies manage their own employees; every attendance timestamp comes from an external time API in the company's time zone.
 
 > Status: complete (Phases 0–7); Phase 8 in progress. Built and verified phase by phase with Claude Code; see [docs/ai-workflow](docs/ai-workflow/). The system is not production-ready: [DECISIONS.md](DECISIONS.md) section 9 lists what is in the code and what is still missing before paying customers.
 
-**Contents:** [Quick start](#quick-start-from-a-fresh-clone) · [Demo accounts](#demo-accounts-development-only) · [Web UI development](#web-ui-development) · [API](#api) · [Health, logs and metrics](#health-logs-and-metrics) · [Database migrations](#database-migrations) · [Tests](#tests) · [Documentation](#documentation)
+**Contents:** [Docker quick start](#quick-start-with-docker-no-other-tools-needed) · [Development setup](#development-setup-from-a-fresh-clone) · [Demo accounts](#demo-accounts-development-and-the-docker-demo-only) · [Web UI development](#web-ui-development) · [API](#api) · [Health, logs and metrics](#health-logs-and-metrics) · [Database migrations](#database-migrations) · [Tests](#tests) · [Documentation](#documentation)
 
 ## Prerequisites
 | Tool | Version | Used for |
@@ -16,8 +40,8 @@ A multi-tenant clock-in / clock-out system. Companies manage their own employees
 | Node.js with npm | 20.x (20.15 or later), or 22 or later | Web UI |
 | Free API keys | [ipgeolocation.io](https://ipgeolocation.io/) and [TimeZoneDB](https://timezonedb.com/register) | Every clock-in and clock-out time comes from these providers |
 
-## Quick start (from a fresh clone)
-Run every command from the repository root in PowerShell.
+## Development setup (from a fresh clone)
+For working on the code. Run every command from the repository root in PowerShell.
 
 1. **Clone** the repository and open its folder:
    ```powershell
@@ -62,7 +86,7 @@ Run every command from the repository root in PowerShell.
    dotnet run --project src/Attendance.Api --launch-profile https
    ```
    In Development the API creates the database, applies the migrations and seeds the demo companies and users on startup. If a required setting is missing, it stops with a message naming the setting (never its value).
-9. **Open** `https://localhost:7093` and sign in with a [demo account](#demo-accounts-development-only). `https://localhost:7093/health/ready` shows the database and time provider status.
+9. **Open** `https://localhost:7093` and sign in with a [demo account](#demo-accounts-development-and-the-docker-demo-only). `https://localhost:7093/health/ready` shows the database and time provider status.
 10. **Run the tests** (Docker must be running; see [Tests](#tests) for details):
     ```powershell
     dotnet test
@@ -73,8 +97,8 @@ Run every command from the repository root in PowerShell.
 
 To stop SQL Server afterwards: `docker compose down` (add `-v` to delete the database volume as well).
 
-### Demo accounts (Development only)
-All four use the password `Demo-Attendance-2026` (`DevelopmentSeed:DemoPassword` in `src/Attendance.Api/appsettings.Development.json`; development data only).
+### Demo accounts (Development and the Docker demo only)
+All four use the password `Demo-Attendance-2026` (`DevelopmentSeed:DemoPassword` in `appsettings.Development.json` and `appsettings.Demo.json`; demo data only, never seeded in Production).
 
 | Company (time zone) | Admin | Employee |
 |---|---|---|

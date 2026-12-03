@@ -104,7 +104,32 @@ Working rules from the user: one item at a time; inspect before proposing; prese
 
 **End-to-end on the development database** (backup `Attendance-before-8.3.bak` first; the API applied `AddShiftCorrections` on startup). The built-in browser does not trust the .NET development certificate, so the flow ran through the API with the Zurich demo accounts: the employee's attempt 403; the admin corrected the `Incomplete` shift of 2 December (200, `Closed`, both times `admin-correction`); the same request again 409 `shift_changed`; a future clock-out 400; the history with the admin's name and the original `ipgeolocation.io` reading; the report went from 4 closed and 1 incomplete to 5 closed and 0 incomplete; no `rowVersion` in the employee's "my shifts". That run found the rounding defect below: the first correction's clock-in was sent as 12:45 and stored as a correction of 12:45:10.998 (the original stays in its audit row; development data). After the fix, a clock-out-only correction of another shift kept its clock-in (12:45:21.39, `ipgeolocation.io`) and marked only the clock-out. Afterwards: 9 shifts, 2 corrections.
 
-## Corrections during 8.2 and 8.3
+## 8.4 Docker image and a Docker-only reviewer demo
+**User request:** a production Dockerfile, an image and a verified containerized run: non-root, HTTPS, authentication, migrations, demo data and persistence working; no secrets in the image; no Docker build in CI, no reverse proxy, no extensive image scanning, no mutation testing.
+
+**Investigation and first plan (Claude):** the API serves the built UI from `wwwroot`, so one image is enough. Migrations are applied at startup only in Development (DECISIONS 6a), Kestrel needs a certificate for the `Secure` cookies, and every clock action needs both provider keys. The first plan reused the development flow: a host certificate exported with `dotnet dev-certs`, keys in `.env`, and a `DemoSeed:Enabled` opt-in.
+
+**User revision (before implementation):** the reviewer should need only Docker and Docker Compose: no .NET SDK, Node.js, SQL Server, EF Core CLI, provider keys or manual configuration, as close as possible to one command, with a clearly isolated, opt-in demo mode that keeps the external-provider requirement for normal operation.
+
+**Approved decisions:** an isolated `Demo` ASP.NET environment; `DemoClockTimeProvider`; a dedicated compose stack; the certificate generated automatically; migrations and demo data applied automatically; fixed demo-only credentials; persistent volumes; the non-root `chiseled-extra` runtime. Added by the user: bind the API to localhost only; show "Demo Mode — Simulated Time Provider" in the UI; Production must not be able to use the demo clock or demo seeding; the Docker quick start at the very top of the README with the certificate warning explained; the development workflow unchanged.
+
+**Implemented:**
+- `TimeProviders:Mode` (`External` by default, or `Demo`), validated at startup: `Demo` only in the `Demo` environment (`AppEnvironments.Demo`). `DemoClockTimeProvider` (Infrastructure, server clock, source `demo-clock`) replaces the fallback provider in that mode.
+- `SeedDemoDataAsync`: the Development tenants and accounts, seeded at startup only in the `Demo` environment; `appsettings.Demo.json` holds the demo password and the mode.
+- `/api/auth/me` returns `simulatedTime`; the UI shows a yellow status banner when it is true.
+- `Dockerfile` (web, build, `init` and `runtime` targets), `docker/init.sh` (certificate on first run, volume ownership, migration bundle), `.dockerignore`, `docker-compose.demo.yml` (SQL Server without a published port, `init`, the API on `127.0.0.1:8443`, three named volumes, `ASPNETCORE_HTTP_PORTS` cleared so only HTTPS listens).
+- Docs: README (Docker quick start first; the development setup renamed), DECISIONS 4, 6, 6a, 6b (new) and 9, CLAUDE.md, delivery checklist.
+
+**Tests:**
+- Unit: the options validator accepts `Demo` only in the `Demo` environment and refuses an unknown mode.
+- `DemoModeTests` (real API, Testcontainers SQL Server): `Mode=Demo` stops startup in Production, Development and Testing; the `Demo` environment seeds the accounts, reports simulated time, and clocks in and out with source `demo-clock` without any provider key; another environment reports `simulatedTime: false`.
+- Vitest: the banner is shown only when the API reports simulated time.
+
+**Results:** `dotnet build` 0 warnings; the full .NET suite 299: 297 passed, 2 skipped (live provider tests, opt-in), 0 failed; Vitest 52 passed.
+
+**End-to-end from a clean Docker state** (no SDK, ASP.NET or Node images cached): `docker compose -f docker-compose.demo.yml build --no-cache` 322 s; `up -d` healthy after 52 s. `init` generated the certificate and applied the four migrations; the API seeded 2 tenants and 4 users in the `Demo` environment; `/health/ready` healthy; the API process runs as UID 1654; only `127.0.0.1:8443` is published, SQL Server publishes nothing. Through `https://localhost:8443` with the Zurich demo accounts: the UI served; both logins 204; `simulatedTime: true`; clock-in 200 with `demo-clock`, the replay 200, clock-out 200; the employee's report 403; the admin's correction 200 and its history. After `down` and `up` (volumes kept): `init` applied no migration, the earlier session cookies still worked (persisted Data Protection keys), the corrected shift and its audit row were still there. The image contains no `.env`, certificate or user-secrets file; the development database was untouched (9 shifts, 2 corrections). The built-in browser does not accept the self-signed certificate, so the UI and its banner are checked by the user.
+
+## Corrections during 8.2, 8.3 and 8.4
 | What went wrong | Caught by | Fix |
 |---|---|---|
 | EF scaffolded the migration with the columns dropped first, before any data could be copied | Review of the scaffolded migration | Rewritten in a safe order: create, check, copy, verify, then drop |
@@ -115,3 +140,6 @@ Working rules from the user: one item at a time; inspect before proposing; prese
 | 8.3: the history query sorted after projecting into a record, which EF cannot translate (500) | `ShiftCorrectionTests` | Sort before the join and projection |
 | 8.3: two corrections with the same server time came back in a random order (SQL Server does not sort GUIDs by creation) | Full test run (passed alone, failed in the full run) | The misleading `Id` tie-break was removed; the test clock advances between corrections |
 | 8.3: a time the admin did not edit came back rounded to the minute (`datetime-local`), so an unchanged external clock-in (12:45:10.998) was stored as an `admin-correction` at 12:45:00 | End-to-end check on the development database | The dialog sends an unchanged time with its seconds; the server keeps the stored instant when the local time equals the shift's current one (also in a repeated DST hour); regression tests in both |
+| 8.4: the first plan still needed the .NET SDK (host certificate) and provider keys on the reviewer's machine | The user's review of the plan | Revised to Docker only: certificate made in the `init` container, simulated time in the isolated `Demo` environment |
+| 8.4: the Development case of the demo-mode startup test failed connecting to the database, because Development migrates and seeds before options are validated | `DemoModeTests` | The test uses the real Testcontainers database |
+| 8.4: the API logged "Overriding HTTP_PORTS '8080'" (set by the base image) | Container logs during the end-to-end run | `ASPNETCORE_HTTP_PORTS` cleared in the demo compose file |

@@ -19,7 +19,7 @@ Every requirement of the home assignment, where it is met, and what proves it. C
 |---|---|---|
 | GitHub repository with the full commit history | One commit per phase (0–7) | The user pushes `main` to a private repository |
 | Reviewer access to the repository | GitHub settings | The user grants access to the reviewer named in the assignment |
-| README with local run instructions, including the database | [README.md](../README.md) | Followed from a clean clone in Phase 7 |
+| README with local run instructions, including the database | [README.md](../README.md) | Followed from a clean clone in Phase 7; the Docker quick start (Phase 8.4) run from a clean Docker state |
 | DECISIONS.md: main decisions, alternatives considered, edge cases and their handling, what we chose not to do, known limitations | [DECISIONS.md](../DECISIONS.md) §1–8 | Done |
 | Short production chapter: what is missing for paying customers, and what of it is already in the code | [DECISIONS.md](../DECISIONS.md) §9 | Done; it does not claim production readiness |
 | Claude Code artifacts: CLAUDE.md, `.claude/`, work plans, where Claude helped and where it had to be corrected | [CLAUDE.md](../CLAUDE.md), [.claude/settings.json](../.claude/settings.json), [ai-workflow](ai-workflow/README.md) (plans, the user's feedback and a corrections table per phase) | Done |
@@ -45,6 +45,7 @@ Every requirement of the home assignment, where it is met, and what proves it. C
 | Check | Result |
 |---|---|
 | Clean clone, following the README | Passed; see [phase-7.md](ai-workflow/phases/phase-7.md) |
+| Docker-only demo (Phase 8.4): build, start, sign in, clock in and out, correct, restart | Passed from a clean Docker state; see [phase-8.md](ai-workflow/phases/phase-8.md) |
 | Secret scan of the whole Git history and the working tree | No real secret found (patterns, gitleaks, and the user's check of the real keys and passwords); see phase-7.md |
 | Independent review before the push | 3 defects found and fixed with regression tests, mutation checks, an end-to-end run and a load-test re-run; see phase-7.md |
 | CI on GitHub Actions after the push | Pending: after the user pushes |
