@@ -13,10 +13,11 @@ UNION ALL SELECT 'clock_outs', COUNT(*) FROM LoadShifts WHERE ClockOutUtc IS NOT
 UNION ALL SELECT 'employees_with_more_than_one_open_shift', COUNT(*) FROM (
     SELECT EmployeeId FROM LoadShifts WHERE Status = 'Open' GROUP BY EmployeeId HAVING COUNT(*) > 1) x
 UNION ALL SELECT 'duplicate_clock_in_request_ids', COUNT(*) FROM (
-    SELECT ClockInRequestId FROM LoadShifts GROUP BY TenantId, EmployeeId, ClockInRequestId HAVING COUNT(*) > 1) x
+    SELECT r.RequestId FROM dbo.ShiftRequests r JOIN LoadShifts s ON s.Id = r.ShiftId WHERE r.Operation = 'ClockIn'
+    GROUP BY r.TenantId, r.EmployeeId, r.RequestId HAVING COUNT(*) > 1) x
 UNION ALL SELECT 'duplicate_clock_out_request_ids', COUNT(*) FROM (
-    SELECT ClockOutRequestId FROM LoadShifts WHERE ClockOutRequestId IS NOT NULL
-    GROUP BY TenantId, EmployeeId, ClockOutRequestId HAVING COUNT(*) > 1) x
+    SELECT r.RequestId FROM dbo.ShiftRequests r JOIN LoadShifts s ON s.Id = r.ShiftId WHERE r.Operation = 'ClockOut'
+    GROUP BY r.TenantId, r.EmployeeId, r.RequestId HAVING COUNT(*) > 1) x
 UNION ALL SELECT 'clock_out_before_clock_in', COUNT(*) FROM LoadShifts WHERE ClockOutUtc < ClockInUtc
 UNION ALL SELECT 'overlapping_shifts', COUNT(*) FROM LoadShifts a JOIN LoadShifts b
     ON a.EmployeeId = b.EmployeeId AND a.Id < b.Id

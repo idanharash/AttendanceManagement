@@ -42,7 +42,8 @@ public sealed class AttendanceConcurrencyTests(SqlServerFixture db) : IAsyncDisp
         var ids = await Task.WhenAll(responses.Select(async r => (await r.ReadShiftAsync()).Id));
         var stored = Assert.Single(await db.ShiftsInDatabaseAsync(tenant.Id, tenant.Employee.Id));
         Assert.All(ids, id => Assert.Equal(stored.Id, id));
-        Assert.Equal(requestId, stored.ClockInRequestId);
+        var request = Assert.Single(await db.RequestsInDatabaseAsync(tenant.Id, tenant.Employee.Id));
+        Assert.Equal((requestId, ShiftOperation.ClockIn, stored.Id), (request.RequestId, request.Operation, request.ShiftId));
     }
 
     [Fact]
@@ -63,7 +64,8 @@ public sealed class AttendanceConcurrencyTests(SqlServerFixture db) : IAsyncDisp
         var shift = Assert.Single(await db.ShiftsInDatabaseAsync(tenant.Id, tenant.Employee.Id));
         Assert.Equal(ShiftStatus.Closed, shift.Status);
         Assert.Equal((await winner.ReadShiftAsync()).ClockOutUtc, shift.ClockOutUtc);
-        Assert.Contains(shift.ClockOutRequestId!.Value, requestIds);
+        var clockOut = Assert.Single(await db.RequestsInDatabaseAsync(tenant.Id, tenant.Employee.Id), r => r.Operation == ShiftOperation.ClockOut);
+        Assert.Contains(clockOut.RequestId, requestIds);
     }
 
     [Fact]
@@ -77,7 +79,9 @@ public sealed class AttendanceConcurrencyTests(SqlServerFixture db) : IAsyncDisp
 
         Assert.All(responses, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
         var shift = Assert.Single(await db.ShiftsInDatabaseAsync(tenant.Id, tenant.Employee.Id));
-        Assert.Equal((ShiftStatus.Closed, requestId), (shift.Status, shift.ClockOutRequestId));
+        Assert.Equal(ShiftStatus.Closed, shift.Status);
+        var clockOut = Assert.Single(await db.RequestsInDatabaseAsync(tenant.Id, tenant.Employee.Id), r => r.Operation == ShiftOperation.ClockOut);
+        Assert.Equal((requestId, shift.Id), (clockOut.RequestId, clockOut.ShiftId));
         foreach (var response in responses)
             Assert.Equal(shift.ClockOutUtc, (await response.ReadShiftAsync()).ClockOutUtc);
     }

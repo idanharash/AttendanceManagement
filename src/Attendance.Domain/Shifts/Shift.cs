@@ -1,6 +1,9 @@
 namespace Attendance.Domain.Shifts;
 
-/// <summary>One work shift of one employee. All timestamps come from <see cref="TimeReading"/>.</summary>
+/// <summary>
+/// One work shift of one employee. All timestamps come from <see cref="TimeReading"/>. The client request ID of each
+/// clock operation is recorded as a <see cref="ShiftRequest"/>, saved with the shift in the same transaction.
+/// </summary>
 public sealed class Shift : ITenantOwned
 {
     public Guid Id { get; private set; }
@@ -10,11 +13,12 @@ public sealed class Shift : ITenantOwned
 
     public DateTime ClockInUtc { get; private set; }
     public string ClockInSource { get; private set; } = string.Empty;
-    public Guid ClockInRequestId { get; private set; }
 
     public DateTime? ClockOutUtc { get; private set; }
     public string? ClockOutSource { get; private set; }
-    public Guid? ClockOutRequestId { get; private set; }
+
+    // Write-only: holds the requests recorded in this unit of work and is never loaded, so nothing reads it.
+    private readonly List<ShiftRequest> _requests = [];
 
     private Shift() { } // EF Core
 
@@ -25,7 +29,7 @@ public sealed class Shift : ITenantOwned
         if (requestId == Guid.Empty) throw new DomainException("Clock-in request ID is required.");
         ArgumentNullException.ThrowIfNull(clockIn);
 
-        return new Shift
+        var shift = new Shift
         {
             Id = Guid.CreateVersion7(),
             TenantId = tenantId,
@@ -33,8 +37,9 @@ public sealed class Shift : ITenantOwned
             Status = ShiftStatus.Open,
             ClockInUtc = clockIn.UtcInstant,
             ClockInSource = clockIn.Source,
-            ClockInRequestId = requestId,
         };
+        shift._requests.Add(new ShiftRequest(shift, ShiftOperation.ClockIn, requestId));
+        return shift;
     }
 
     public void ClockOut(Guid requestId, TimeReading clockOut)
@@ -48,7 +53,7 @@ public sealed class Shift : ITenantOwned
         Status = ShiftStatus.Closed;
         ClockOutUtc = clockOut.UtcInstant;
         ClockOutSource = clockOut.Source;
-        ClockOutRequestId = requestId;
+        _requests.Add(new ShiftRequest(this, ShiftOperation.ClockOut, requestId));
     }
 
     /// <summary>Marks a forgotten open shift as incomplete. No clock-out time is invented.</summary>

@@ -24,10 +24,8 @@ public sealed class ShiftTests
         Assert.Equal(EmployeeId, shift.EmployeeId);
         Assert.Equal(ClockIn, shift.ClockInUtc);
         Assert.Equal("TestSource", shift.ClockInSource);
-        Assert.Equal(requestId, shift.ClockInRequestId);
         Assert.Null(shift.ClockOutUtc);
         Assert.Null(shift.ClockOutSource);
-        Assert.Null(shift.ClockOutRequestId);
     }
 
     [Theory]
@@ -56,7 +54,6 @@ public sealed class ShiftTests
         Assert.Equal(ShiftStatus.Closed, shift.Status);
         Assert.Equal(ClockIn.AddMinutes(minutesLater), shift.ClockOutUtc);
         Assert.Equal("TestSource", shift.ClockOutSource);
-        Assert.Equal(requestId, shift.ClockOutRequestId);
     }
 
     [Fact]
@@ -77,7 +74,6 @@ public sealed class ShiftTests
 
         Assert.Equal(ShiftStatus.Incomplete, shift.Status);
         Assert.Null(shift.ClockOutUtc);
-        Assert.Null(shift.ClockOutRequestId);
     }
 
     public static TheoryData<string> NonOpenShifts => [nameof(ShiftStatus.Closed), nameof(ShiftStatus.Incomplete)];

@@ -8,8 +8,8 @@ namespace Attendance.Application.Attendance;
 /// </summary>
 public interface IShiftRepository
 {
-    /// <summary>The employee's shift that used <paramref name="requestId"/> as its clock-in or clock-out request ID.</summary>
-    Task<Shift?> FindByRequestIdAsync(Guid employeeId, Guid requestId, CancellationToken cancellationToken);
+    /// <summary>The employee's shift whose clock-in or clock-out used <paramref name="requestId"/>, and which operation it was.</summary>
+    Task<ShiftRequestMatch?> FindByRequestIdAsync(Guid employeeId, Guid requestId, CancellationToken cancellationToken);
 
     /// <summary>The employee's open shift, tracked for update.</summary>
     Task<Shift?> GetOpenShiftAsync(Guid employeeId, CancellationToken cancellationToken);
@@ -34,17 +34,19 @@ public enum SaveOutcome
 {
     Saved,
 
-    /// <summary>The clock-in or clock-out request ID is already stored for this employee (unique index).</summary>
+    /// <summary>The request ID is already stored for this employee, for either operation (primary key of ShiftRequests).</summary>
     DuplicateRequestId,
 
     /// <summary>The employee already has an open shift (filtered unique index).</summary>
     OpenShiftExists,
 
-    /// <summary>The shift was changed by another request since it was read (row version).</summary>
+    /// <summary>The shift was changed by another request since it was read (row version, or a second clock-out request for it).</summary>
     ConcurrencyConflict,
 
     /// <summary>The clock-out time is earlier than the clock-in time (check constraint).</summary>
     ClockOutBeforeClockIn,
 }
+
+public sealed record ShiftRequestMatch(Shift Shift, ShiftOperation Operation);
 
 public sealed record TenantShift(Shift Shift, string EmployeeName, string EmployeeEmail);

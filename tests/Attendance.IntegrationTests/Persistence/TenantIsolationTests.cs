@@ -98,9 +98,13 @@ public sealed class TenantIsolationTests(SqlServerFixture db)
 
         await using var asA = db.CreateContext(tenantA);
         var shift = await asA.Shifts.SingleAsync(s => s.Id == shiftA.Id, Ct);
-        asA.Entry(shift).Property(s => s.TenantId).CurrentValue = tenantB;
 
-        await Assert.ThrowsAsync<TenantIsolationException>(() => asA.SaveChangesAsync(Ct));
+        // TenantId is part of the key that ShiftRequests references (Phase 8.2), so EF refuses the change itself,
+        // before the tenant interceptor would.
+        var error = Record.Exception(() => asA.Entry(shift).Property(s => s.TenantId).CurrentValue = tenantB);
+
+        Assert.Contains("part of a key", Assert.IsType<InvalidOperationException>(error).Message);
+        await AssertUnchangedAsync(tenantA, shiftA.Id);
     }
 
     public enum DetachedWrite { Update, AttachThenModify, AttachThenRemove, Remove }

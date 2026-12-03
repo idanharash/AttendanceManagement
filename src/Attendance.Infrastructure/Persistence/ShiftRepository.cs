@@ -1,5 +1,6 @@
 using Attendance.Application.Attendance;
 using Attendance.Domain.Shifts;
+using Attendance.Infrastructure.Persistence.Configurations;
 using Microsoft.EntityFrameworkCore;
 
 namespace Attendance.Infrastructure.Persistence;
@@ -11,18 +12,15 @@ namespace Attendance.Infrastructure.Persistence;
 internal sealed class ShiftRepository(AttendanceDbContext db) : IShiftRepository
 {
     // Names from ShiftConfiguration.
-    private const string ClockInRequestIdIndex = "UX_Shifts_ClockInRequestId";
-    private const string ClockOutRequestIdIndex = "UX_Shifts_ClockOutRequestId";
     private const string OneOpenShiftIndex = "UX_Shifts_OneOpenShiftPerEmployee";
     private const string ClockOutNotBeforeClockIn = "CK_Shifts_ClockOutNotBeforeClockIn";
 
-    public async Task<Shift?> FindByRequestIdAsync(Guid employeeId, Guid requestId, CancellationToken cancellationToken) =>
-        // A request ID could in theory be stored as both a clock-in and a clock-out ID of two shifts (the code
-        // refuses that, but no index spans both columns): the clock-in match is returned first, deterministically.
-        await db.Shifts.AsNoTracking()
-            .Where(s => s.EmployeeId == employeeId && (s.ClockInRequestId == requestId || s.ClockOutRequestId == requestId))
-            .OrderBy(s => s.ClockInRequestId == requestId ? 0 : 1)
-            .FirstOrDefaultAsync(cancellationToken);
+    public async Task<ShiftRequestMatch?> FindByRequestIdAsync(Guid employeeId, Guid requestId, CancellationToken cancellationToken) =>
+        // At most one row: the primary key is (TenantId, EmployeeId, RequestId), whatever the operation.
+        await db.ShiftRequests.AsNoTracking()
+            .Where(r => r.EmployeeId == employeeId && r.RequestId == requestId)
+            .Join(db.Shifts.AsNoTracking(), r => r.ShiftId, s => s.Id, (r, s) => new ShiftRequestMatch(s, r.Operation))
+            .SingleOrDefaultAsync(cancellationToken);
 
     public async Task<Shift?> GetOpenShiftAsync(Guid employeeId, CancellationToken cancellationToken) =>
         await db.Shifts.SingleOrDefaultAsync(s => s.EmployeeId == employeeId && s.Status == ShiftStatus.Open, cancellationToken);
@@ -73,8 +71,10 @@ internal sealed class ShiftRepository(AttendanceDbContext db) : IShiftRepository
 
     private static SaveOutcome? ToOutcome(DbUpdateException ex)
     {
-        if (SqlServerErrors.IsUniqueViolation(ex, ClockInRequestIdIndex) || SqlServerErrors.IsUniqueViolation(ex, ClockOutRequestIdIndex))
+        if (SqlServerErrors.IsUniqueViolation(ex, ShiftRequestConfiguration.PrimaryKeyName))
             return SaveOutcome.DuplicateRequestId;
+        if (SqlServerErrors.IsUniqueViolation(ex, ShiftRequestConfiguration.ShiftOperationIndexName))
+            return SaveOutcome.ConcurrencyConflict;
         if (SqlServerErrors.IsUniqueViolation(ex, OneOpenShiftIndex))
             return SaveOutcome.OpenShiftExists;
         if (SqlServerErrors.IsCheckViolation(ex, ClockOutNotBeforeClockIn))

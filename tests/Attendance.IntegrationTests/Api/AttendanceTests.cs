@@ -244,7 +244,9 @@ public sealed class AttendanceTests(SqlServerFixture db) : IAsyncDisposable
         Assert.Equal(calls, _app.Time.Calls);
         Assert.Equal(rowVersion, await db.RowVersionAsync(tenant.Id, second.Id));
         var stored = (await db.ShiftsInDatabaseAsync(tenant.Id, tenant.Employee.Id)).Single(s => s.Id == second.Id);
-        Assert.Equal((ShiftStatus.Open, (Guid?)null), (stored.Status, stored.ClockOutRequestId));
+        Assert.Equal(ShiftStatus.Open, stored.Status);
+        Assert.DoesNotContain(await db.RequestsInDatabaseAsync(tenant.Id, tenant.Employee.Id),
+            r => r.ShiftId == second.Id && r.Operation == ShiftOperation.ClockOut);
     }
 
     [Fact]

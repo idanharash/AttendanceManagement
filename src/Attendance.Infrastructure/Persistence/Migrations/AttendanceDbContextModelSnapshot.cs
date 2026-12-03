@@ -27,9 +27,6 @@ namespace Attendance.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<Guid>("ClockInRequestId")
-                        .HasColumnType("uniqueidentifier");
-
                     b.Property<string>("ClockInSource")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -38,9 +35,6 @@ namespace Attendance.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("ClockInUtc")
                         .HasPrecision(7)
                         .HasColumnType("datetime2(7)");
-
-                    b.Property<Guid?>("ClockOutRequestId")
-                        .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("ClockOutSource")
                         .HasMaxLength(32)
@@ -70,6 +64,9 @@ namespace Attendance.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasAlternateKey("TenantId", "EmployeeId", "Id")
+                        .HasName("AK_Shifts_TenantId_EmployeeId_Id");
+
                     b.HasIndex("TenantId", "ClockInUtc")
                         .HasDatabaseName("IX_Shifts_Tenant_ClockIn");
 
@@ -78,17 +75,8 @@ namespace Attendance.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("UX_Shifts_OneOpenShiftPerEmployee")
                         .HasFilter("[Status] = N'Open'");
 
-                    b.HasIndex("TenantId", "EmployeeId", "ClockInRequestId")
-                        .IsUnique()
-                        .HasDatabaseName("UX_Shifts_ClockInRequestId");
-
                     b.HasIndex("TenantId", "EmployeeId", "ClockInUtc")
                         .HasDatabaseName("IX_Shifts_Employee_ClockIn");
-
-                    b.HasIndex("TenantId", "EmployeeId", "ClockOutRequestId")
-                        .IsUnique()
-                        .HasDatabaseName("UX_Shifts_ClockOutRequestId")
-                        .HasFilter("[ClockOutRequestId] IS NOT NULL");
 
                     b.ToTable("Shifts", null, t =>
                         {
@@ -96,7 +84,42 @@ namespace Attendance.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_Shifts_Status", "[Status] IN (N'Open', N'Closed', N'Incomplete')");
 
-                            t.HasCheckConstraint("CK_Shifts_StatusMatchesClockOut", "([Status] = N'Closed' AND [ClockOutUtc] IS NOT NULL AND [ClockOutSource] IS NOT NULL AND [ClockOutRequestId] IS NOT NULL) OR ([Status] IN (N'Open', N'Incomplete') AND [ClockOutUtc] IS NULL AND [ClockOutSource] IS NULL AND [ClockOutRequestId] IS NULL)");
+                            t.HasCheckConstraint("CK_Shifts_StatusMatchesClockOut", "([Status] = N'Closed' AND [ClockOutUtc] IS NOT NULL AND [ClockOutSource] IS NOT NULL) OR ([Status] IN (N'Open', N'Incomplete') AND [ClockOutUtc] IS NULL AND [ClockOutSource] IS NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("Attendance.Domain.Shifts.ShiftRequest", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Operation")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<Guid>("ShiftId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("TenantId", "EmployeeId", "RequestId")
+                        .HasName("PK_ShiftRequests");
+
+                    b.HasIndex("ShiftId", "Operation")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ShiftRequests_ShiftOperation");
+
+                    b.HasIndex("TenantId", "EmployeeId", "ShiftId");
+
+                    b.ToTable("ShiftRequests", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ShiftRequests_Operation", "[Operation] IN (N'ClockIn', N'ClockOut')");
                         });
                 });
 
@@ -359,6 +382,16 @@ namespace Attendance.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Attendance.Domain.Shifts.ShiftRequest", b =>
+                {
+                    b.HasOne("Attendance.Domain.Shifts.Shift", null)
+                        .WithMany("_requests")
+                        .HasForeignKey("TenantId", "EmployeeId", "ShiftId")
+                        .HasPrincipalKey("TenantId", "EmployeeId", "Id")
+                        .OnDelete(DeleteBehavior.ClientNoAction)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Attendance.Infrastructure.Identity.AppUser", b =>
                 {
                     b.HasOne("Attendance.Domain.Tenants.Tenant", null)
@@ -417,6 +450,11 @@ namespace Attendance.Infrastructure.Persistence.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Attendance.Domain.Shifts.Shift", b =>
+                {
+                    b.Navigation("_requests");
                 });
 #pragma warning restore 612, 618
         }

@@ -9,6 +9,7 @@ namespace Attendance.IntegrationTests.Persistence;
 public sealed class ShiftConstraintTests(SqlServerFixture db)
 {
     private const int UniqueIndexViolation = 2601;
+    private const int UniqueConstraintViolation = 2627;
     private const int ConstraintViolation = 547;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -56,39 +57,57 @@ public sealed class ShiftConstraintTests(SqlServerFixture db)
         await db.AddOpenShiftAsync(tenant, employees[1]);
     }
 
-    // ---------- Idempotency keys: unique per tenant, employee and operation ----------
+    // ---------- Request IDs (ShiftRequests): unique per tenant and employee across both operations ----------
 
-    [Fact]
-    public async Task A_clock_in_request_id_cannot_repeat_for_the_same_employee()
+    public static TheoryData<ShiftOperation, ShiftOperation> RepeatedRequestIds => new()
+    {
+        { ShiftOperation.ClockIn, ShiftOperation.ClockIn },
+        { ShiftOperation.ClockOut, ShiftOperation.ClockOut },
+        { ShiftOperation.ClockOut, ShiftOperation.ClockIn },   // the cross-operation race, scenario A (two shifts)
+        { ShiftOperation.ClockIn, ShiftOperation.ClockOut },
+    };
+
+    [Theory]
+    [MemberData(nameof(RepeatedRequestIds))]
+    public async Task A_request_id_cannot_repeat_for_the_same_employee_whatever_the_operation(ShiftOperation first, ShiftOperation second)
     {
         var (tenant, employee) = await db.CreateTenantWithEmployeeAsync();
         var key = Guid.NewGuid();
-        await SaveClosedShiftAsync(tenant, employee, clockInKey: key, clockOutKey: Guid.NewGuid());
-
-        var error = await SaveAsync(tenant, ctx => ctx.Shifts.Add(OpenShift(tenant, employee, requestId: key)));
-
-        AssertSqlError(error, UniqueIndexViolation, "UX_Shifts_ClockInRequestId");
-    }
-
-    [Fact]
-    public async Task A_clock_out_request_id_cannot_repeat_for_the_same_employee()
-    {
-        var (tenant, employee) = await db.CreateTenantWithEmployeeAsync();
-        var key = Guid.NewGuid();
-        await SaveClosedShiftAsync(tenant, employee, clockInKey: Guid.NewGuid(), clockOutKey: key);
+        await SaveClosedShiftAsync(tenant, employee,
+            clockInKey: first == ShiftOperation.ClockIn ? key : Guid.NewGuid(), clockOutKey: first == ShiftOperation.ClockOut ? key : Guid.NewGuid());
 
         var error = await SaveAsync(tenant, ctx =>
         {
-            var shift = OpenShift(tenant, employee, DefaultClockIn.AddDays(1));
-            shift.ClockOut(key, Reading(DefaultClockIn.AddDays(1).AddHours(8)));
+            var next = DefaultClockIn.AddDays(1);
+            var shift = OpenShift(tenant, employee, next, requestId: second == ShiftOperation.ClockIn ? key : Guid.NewGuid());
+            shift.ClockOut(second == ShiftOperation.ClockOut ? key : Guid.NewGuid(), Reading(next.AddHours(8)));
             ctx.Shifts.Add(shift);
         });
 
-        AssertSqlError(error, UniqueIndexViolation, "UX_Shifts_ClockOutRequestId");
+        AssertSqlError(error, UniqueConstraintViolation, "PK_ShiftRequests");
     }
 
     [Fact]
-    public async Task The_same_request_id_is_allowed_for_another_employee_another_tenant_and_the_other_operation()
+    public async Task One_shift_cannot_use_the_same_request_id_for_its_clock_in_and_clock_out() // scenario B
+    {
+        var (tenant, employee) = await db.CreateTenantWithEmployeeAsync();
+        var key = Guid.NewGuid();
+        await using (var ctx = db.CreateContext(tenant))
+        {
+            ctx.Shifts.Add(OpenShift(tenant, employee, requestId: key));
+            await ctx.SaveChangesAsync(Ct);
+        }
+
+        await using var later = db.CreateContext(tenant);
+        var shift = await later.Shifts.SingleAsync(s => s.EmployeeId == employee, Ct);
+        shift.ClockOut(key, Reading(DefaultClockIn.AddHours(8)));
+        var error = await Record.ExceptionAsync(() => later.SaveChangesAsync(Ct));
+
+        AssertSqlError(error, UniqueConstraintViolation, "PK_ShiftRequests");
+    }
+
+    [Fact]
+    public async Task The_same_request_id_is_allowed_for_another_employee_and_another_tenant()
     {
         var key = Guid.NewGuid();
         var tenant = Guid.NewGuid();
@@ -98,30 +117,56 @@ public sealed class ShiftConstraintTests(SqlServerFixture db)
         await SaveClosedShiftAsync(tenant, employees[0], clockInKey: key, clockOutKey: Guid.NewGuid());
         await SaveClosedShiftAsync(tenant, employees[1], clockInKey: key, clockOutKey: Guid.NewGuid());          // other employee
         await SaveClosedShiftAsync(otherTenant, otherTenantEmployee, clockInKey: key, clockOutKey: Guid.NewGuid()); // other tenant
-        await SaveClosedShiftAsync(tenant, employees[0], clockInKey: Guid.NewGuid(), clockOutKey: key,            // other operation
-            clockInUtc: DefaultClockIn.AddDays(1));
+    }
+
+    public static TheoryData<string, string, int, string> InvalidRequestRows => new()
+    {
+        // operation, employee of the request row (the shift belongs to the first employee), expected error and object
+        { "ClockOut", "other employee", ConstraintViolation, "FK_ShiftRequests_Shifts_TenantId_EmployeeId_ShiftId" },
+        { "ClockIn", "same employee", UniqueIndexViolation, "UX_ShiftRequests_ShiftOperation" }, // a second clock-in of the shift
+        { "clockin", "same employee", ConstraintViolation, "CK_ShiftRequests_Operation" },        // wrong case
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidRequestRows))]
+    public async Task Request_rows_must_match_their_shift_and_be_unique_per_operation(string operation, string employeeOf, int number, string objectName)
+    {
+        var tenant = Guid.NewGuid();
+        var employees = await db.AddTenantAndEmployeesAsync(tenant, 2);
+        var shift = await db.AddOpenShiftAsync(tenant, employees[0]); // stores its clock-in request
+
+        await using var ctx = db.CreateContext(tenantId: null);
+        var employee = employeeOf == "other employee" ? employees[1] : employees[0];
+        var error = await Record.ExceptionAsync(() => ctx.Database.ExecuteSqlAsync($"""
+            INSERT INTO ShiftRequests (TenantId, EmployeeId, RequestId, Operation, ShiftId)
+            VALUES ({tenant}, {employee}, {Guid.NewGuid()}, {operation}, {shift.Id})
+            """, Ct));
+
+        var sql = Assert.IsType<SqlException>(error);
+        Assert.Equal(number, sql.Number);
+        Assert.Contains(objectName, sql.Message);
     }
 
     // ---------- Check constraints (rows written with raw SQL, bypassing the domain) ----------
 
-    public static TheoryData<string, int?, bool, string?> InvalidRows => new()
+    public static TheoryData<string, int?, string?> InvalidRows => new()
     {
-        // status,      clock-out minutes after clock-in (null = no clock-out), clock-out key, expected constraint
-        { "Bogus",      null, false, null },                                  // invalid status value
-        { "open",       null, false, null },                                  // wrong case is also invalid
-        { "Closed",     -1,   true,  "CK_Shifts_ClockOutNotBeforeClockIn" },  // clock skew
-        { "Closed",     null, false, "CK_Shifts_StatusMatchesClockOut" },     // closed without clock-out
-        { "Open",       60,   true,  "CK_Shifts_StatusMatchesClockOut" },     // open with clock-out
-        { "Incomplete", 60,   true,  "CK_Shifts_StatusMatchesClockOut" },     // invented clock-out time
+        // status,      clock-out minutes after clock-in (null = no clock-out), expected constraint
+        { "Bogus",      null, null },                                  // invalid status value
+        { "open",       null, null },                                  // wrong case is also invalid
+        { "Closed",     -1,   "CK_Shifts_ClockOutNotBeforeClockIn" },  // clock skew
+        { "Closed",     null, "CK_Shifts_StatusMatchesClockOut" },     // closed without clock-out
+        { "Open",       60,   "CK_Shifts_StatusMatchesClockOut" },     // open with clock-out
+        { "Incomplete", 60,   "CK_Shifts_StatusMatchesClockOut" },     // invented clock-out time
     };
 
     [Theory]
     [MemberData(nameof(InvalidRows))]
-    public async Task Check_constraints_reject_invalid_shift_rows(string status, int? clockOutMinutes, bool clockOutKey, string? constraint)
+    public async Task Check_constraints_reject_invalid_shift_rows(string status, int? clockOutMinutes, string? constraint)
     {
         var (tenant, employee) = await db.CreateTenantWithEmployeeAsync();
 
-        var error = await Record.ExceptionAsync(() => InsertRawShiftAsync(tenant, employee, status, clockOutMinutes, clockOutKey));
+        var error = await Record.ExceptionAsync(() => InsertRawShiftAsync(tenant, employee, status, clockOutMinutes));
 
         var sql = Assert.IsType<SqlException>(error);
         Assert.Equal(ConstraintViolation, sql.Number);
@@ -135,7 +180,7 @@ public sealed class ShiftConstraintTests(SqlServerFixture db)
     {
         var (tenant, employee) = await db.CreateTenantWithEmployeeAsync();
 
-        await InsertRawShiftAsync(tenant, employee, "Closed", clockOutMinutes: 60, clockOutKey: true);
+        await InsertRawShiftAsync(tenant, employee, "Closed", clockOutMinutes: 60);
     }
 
     // ---------- Referential integrity ----------
@@ -208,18 +253,15 @@ public sealed class ShiftConstraintTests(SqlServerFixture db)
         return await Record.ExceptionAsync(() => ctx.SaveChangesAsync(Ct));
     }
 
-    private async Task InsertRawShiftAsync(Guid tenant, Guid employee, string status, int? clockOutMinutes, bool clockOutKey)
+    private async Task InsertRawShiftAsync(Guid tenant, Guid employee, string status, int? clockOutMinutes)
     {
         DateTime? clockOut = clockOutMinutes is null ? null : DefaultClockIn.AddMinutes(clockOutMinutes.Value);
         string? clockOutSource = clockOut is null ? null : "TestSource";
-        Guid? clockOutRequestId = clockOutKey ? Guid.NewGuid() : null;
 
         await using var ctx = db.CreateContext(tenantId: null);
         await ctx.Database.ExecuteSqlAsync($"""
-            INSERT INTO Shifts (Id, TenantId, EmployeeId, Status, ClockInUtc, ClockInSource, ClockInRequestId,
-                                ClockOutUtc, ClockOutSource, ClockOutRequestId)
-            VALUES ({Guid.NewGuid()}, {tenant}, {employee}, {status}, {DefaultClockIn}, {"TestSource"}, {Guid.NewGuid()},
-                    {clockOut}, {clockOutSource}, {clockOutRequestId})
+            INSERT INTO Shifts (Id, TenantId, EmployeeId, Status, ClockInUtc, ClockInSource, ClockOutUtc, ClockOutSource)
+            VALUES ({Guid.NewGuid()}, {tenant}, {employee}, {status}, {DefaultClockIn}, {"TestSource"}, {clockOut}, {clockOutSource})
             """, Ct);
     }
 

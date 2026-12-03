@@ -69,7 +69,7 @@ public sealed class AttendanceService(IShiftRepository shifts, IExternalTimeProv
         var zone = LocalTime.FindZone(timeZoneId);
 
         if (await shifts.FindByRequestIdAsync(employeeId, requestId, cancellationToken) is { } existing)
-            return Replay(existing, requestId, isClockIn: true, zone);
+            return Replay(existing, isClockIn: true, zone);
 
         var open = await shifts.GetOpenShiftAsync(employeeId, cancellationToken);
         if (open is not null && open.Id != closeOpenShiftId)
@@ -104,7 +104,7 @@ public sealed class AttendanceService(IShiftRepository shifts, IExternalTimeProv
         var zone = LocalTime.FindZone(timeZoneId);
 
         if (await shifts.FindByRequestIdAsync(employeeId, requestId, cancellationToken) is { } existing)
-            return Replay(existing, requestId, isClockIn: false, zone);
+            return Replay(existing, isClockIn: false, zone);
 
         var open = await shifts.GetOpenShiftAsync(employeeId, cancellationToken);
         if (open is null)
@@ -136,16 +136,15 @@ public sealed class AttendanceService(IShiftRepository shifts, IExternalTimeProv
     }
 
     /// <summary>A stored request ID: the same operation returns the shift as it is now; the other operation is refused.</summary>
-    private static Outcome Replay(Shift existing, Guid requestId, bool isClockIn, TimeZoneInfo zone)
-    {
-        var sameOperation = isClockIn ? existing.ClockInRequestId == requestId : existing.ClockOutRequestId == requestId;
-        return sameOperation ? new Outcome(ShiftView.From(existing, zone), Replayed: true) : RequestIdUsedForOtherOperation;
-    }
+    private static Outcome Replay(ShiftRequestMatch existing, bool isClockIn, TimeZoneInfo zone) =>
+        existing.Operation == (isClockIn ? ShiftOperation.ClockIn : ShiftOperation.ClockOut)
+            ? new Outcome(ShiftView.From(existing.Shift, zone), Replayed: true)
+            : RequestIdUsedForOtherOperation;
 
     private async Task<Outcome> ReplayOrAsync(
         Guid employeeId, Guid requestId, bool isClockIn, TimeZoneInfo zone, Error error, CancellationToken cancellationToken) =>
         await shifts.FindByRequestIdAsync(employeeId, requestId, cancellationToken) is { } existing
-            ? Replay(existing, requestId, isClockIn, zone)
+            ? Replay(existing, isClockIn, zone)
             : error;
 
     /// <summary>After a lost clock-in race: ask to confirm the shift that is open now, or report that the state changed.</summary>

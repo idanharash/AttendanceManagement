@@ -30,11 +30,17 @@ public sealed class SqlServerFixture : IAsyncLifetime
 
     public ValueTask DisposeAsync() => _container.DisposeAsync();
 
-    /// <summary>A context configured like production (same interceptor) for the given tenant, or for no tenant.</summary>
-    public AttendanceDbContext CreateContext(Guid? tenantId)
+    /// <summary>
+    /// A context configured like production (same interceptor) for the given tenant, or for no tenant; on the shared
+    /// test database, or on another <paramref name="database"/> in the same container (migration tests).
+    /// </summary>
+    public AttendanceDbContext CreateContext(Guid? tenantId, string? database = null)
     {
+        var connectionString = database is null
+            ? ConnectionString
+            : new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(ConnectionString) { InitialCatalog = database }.ConnectionString;
         var options = new DbContextOptionsBuilder<AttendanceDbContext>()
-            .UseSqlServer(ConnectionString)
+            .UseSqlServer(connectionString)
             .AddInterceptors(new TenantSaveChangesInterceptor())
             .Options;
 

@@ -47,6 +47,13 @@ internal static class AttendanceTestSupport
         return await context.Shifts.AsNoTracking().Where(s => s.EmployeeId == employeeId).OrderBy(s => s.ClockInUtc).ToListAsync(Ct);
     }
 
+    /// <summary>The employee's stored request IDs (ShiftRequests), read as the employee's tenant.</summary>
+    public static async Task<List<ShiftRequest>> RequestsInDatabaseAsync(this SqlServerFixture db, Guid tenantId, Guid employeeId)
+    {
+        await using var context = db.CreateContext(tenantId);
+        return await context.ShiftRequests.AsNoTracking().Where(r => r.EmployeeId == employeeId).ToListAsync(Ct);
+    }
+
     public static async Task<byte[]> RowVersionAsync(this SqlServerFixture db, Guid tenantId, Guid shiftId)
     {
         await using var context = db.CreateContext(tenantId);
