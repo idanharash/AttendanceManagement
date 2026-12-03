@@ -72,6 +72,7 @@ export const ZURICH_EMPLOYEE: Me = {
   role: 'Employee',
   tenantName: 'Zurich Demo AG',
   timeZoneId: 'Europe/Zurich',
+  simulatedTime: false,
 };
 
 export const owner = (me: Me) => ({ tenantId: me.tenantId, userId: me.id });

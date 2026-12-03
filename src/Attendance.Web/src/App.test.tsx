@@ -29,6 +29,18 @@ describe('App', () => {
     expect(screen.queryByText(SESSION_ENDED)).not.toBeInTheDocument();
   });
 
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])('shows the demo mode banner only when time is simulated (%s)', async (simulatedTime, count) => {
+    fakeApi({ 'GET /api/auth/me': () => json(200, { ...me, simulatedTime }), 'GET /api/attendance/current': () => noContent() });
+
+    render(<App />);
+
+    await screen.findByRole('button', { name: 'Clock in' });
+    expect(screen.queryAllByText(/Demo Mode — Simulated Time Provider/)).toHaveLength(count);
+  });
+
   it('tells the user to wait when sign-in is rate limited', async () => {
     const user = userEvent.setup();
     fakeApi({

@@ -64,6 +64,12 @@ export function App() {
   const isAdmin = me.role === 'CompanyAdmin';
   return (
     <div className="app">
+      {me.simulatedTime && (
+        <p className="demo-banner" role="status">
+          Demo Mode — Simulated Time Provider. Clock times come from the server clock (source “demo-clock”), not from
+          the external time APIs.
+        </p>
+      )}
       <header>
         <div>
           <strong>{me.tenantName}</strong>

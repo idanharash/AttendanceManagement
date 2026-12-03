@@ -9,6 +9,8 @@ export interface Me {
   role: 'CompanyAdmin' | 'Employee' | string;
   tenantName: string;
   timeZoneId: string;
+  /** Demo mode only (Demo environment): times come from a simulated clock, not the external time providers. */
+  simulatedTime: boolean;
 }
 
 export type ShiftStatus = 'Open' | 'Closed' | 'Incomplete';
