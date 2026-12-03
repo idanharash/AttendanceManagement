@@ -26,7 +26,7 @@ Status: complete for the assignment (phases 0–7: skeleton and configuration; d
 
 ## 3. Authentication
 - ASP.NET Core Identity (`AddIdentityCore`: only what is used, no UI), roles `Employee` and `CompanyAdmin` seeded by migration, no public registration. `AppUser` lives in Infrastructure.
-- **Cookie session:** `HttpOnly`, `Secure` (always), `SameSite=Strict`, 8-hour sliding lifetime (`Session:Lifetime`). The API returns 401/403, never redirects. Local development therefore runs on HTTPS.
+- **Cookie session:** `HttpOnly`, `Secure` (always), `SameSite=Strict`, 8-hour sliding lifetime (`Session:Lifetime`). The API returns 401/403, never redirects. Local development therefore runs on HTTPS. The cookie is encrypted with the instance's Data Protection keys, so it is valid only where those keys are (section 9a).
   - *Alternative considered:* bearer tokens. Cookies avoid storing tokens in browser JavaScript and are simpler for a same-origin SPA.
 - **Deny by default:** a fallback authorization policy requires a signed-in user on every endpoint; only `csrf`, `login`, `/health/live`, `/health/ready` and the static web app are anonymous. Employee management requires `CompanyAdmin`.
 - **CSRF:** a global MVC filter validates the antiforgery token (header `X-XSRF-TOKEN`) on every POST/PUT/PATCH/DELETE, including login (login CSRF). `GET /api/auth/csrf` issues the token in a readable `XSRF-TOKEN` cookie; the client fetches a new one after login and logout, because tokens are bound to the user. MVC's built-in `AutoValidateAntiforgeryToken` needs the view services, so a small filter of our own is used.
@@ -246,7 +246,7 @@ Payroll, vacations, employee-initiated corrections and an approval workflow (adm
 
 **Missing before paying customers:**
 - *Deployment:* a container image exists for the local demo (section 6b), but no production hosting, registry or release pipeline; the demo's self-signed certificate, `sa` login and unencrypted key volume are not for production; the migration script or bundle must become a deployment step; TLS certificates and reverse-proxy forwarded headers are not configured.
-- *More than one instance:* the ASP.NET Core Data Protection keys (which protect session cookies and CSRF tokens) are kept per machine; several instances need a shared, protected key store. The login rate limit is kept in memory per instance.
+- *More than one instance:* cookie authentication does not work reliably across instances until they share a protected Data Protection key ring; also a distributed login rate limit and forwarded headers. See section 9a for every component.
 - *Secrets:* a secret store (for example Azure Key Vault) with rotation, instead of user-secrets and environment variables.
 - *Database operations:* a managed SQL Server with backups, a tested restore and a retention policy for attendance records that payroll and labour law require.
 - *Monitoring:* metrics are exported, but there are no dashboards, alert rules or log retention; at least alerts on readiness, 5xx, `time_unavailable` and provider failures.
@@ -256,3 +256,26 @@ Payroll, vacations, employee-initiated corrections and an approval workflow (adm
 - *Security:* combined per-IP and per-account login limiting (section 5b), a security review or penetration test, dependency vulnerability scanning in CI.
 - *Data protection and product:* personal data handling under the Swiss data protection act (export, deletion, retention), an audit log of other admin actions (shift corrections are audited since Phase 8.3), and a review step that finds `Incomplete` and very long shifts before payroll uses the data (section 8). For a Zurich customer, probably German in the UI.
 - *Request-ID retention:* `ShiftRequests` (Phase 8.2) keeps every request ID; a retention rule (for example, delete IDs older than the longest client retry window) is not implemented.
+
+## 9a. Running more than one instance (Phase 8.6)
+The API has been run and load-tested as **one instance** only. Everything that must be correct is decided by SQL Server, so most of it already works with several instances behind a load balancer; what is kept in process memory or on the machine does not.
+
+**Already works across instances (state in the database):**
+- Attendance integrity: one open shift per employee (filtered unique index), request IDs and replays (`ShiftRequests` primary key), `rowversion` checks for clock-out and corrections, tenant isolation (query filters, interceptor, composite foreign keys). Two instances racing behave like two requests on one instance.
+- Account state: lockout counters and security stamps are in the database, so lockout and deactivation apply on every instance. The session cookie itself does **not** work across instances yet; see Data Protection keys below.
+- Logs and metrics: per instance, collected by the platform (stdout, OTLP).
+
+| Component | Today | With several instances | Needed |
+|---|---|---|---|
+| Data Protection keys (session cookies, CSRF tokens) | Default key ring on the machine; a volume in the Docker demo; not encrypted at rest | A cookie or CSRF token issued by one instance is rejected by another: random 401 and 400 answers | One shared key ring (database or blob storage) encrypted with a key from a key store, and the same application name on all instances. Sticky sessions only hide it |
+| Login rate limit (section 5b) | In memory, per instance; lost on restart | The real limit becomes 10 × instances per minute per address | A shared limiter (for example Redis) or limits at the gateway; per-account limits as well |
+| Client address | Taken from the connection; forwarded headers not configured | Behind a load balancer every user shares its address, so 10 logins per minute for everyone | Forwarded headers from the known proxies only |
+| Provider status for `/health/ready` | In memory, per instance, from that instance's own calls | Each instance reports only what it saw; harmless, because `Degraded` keeps the instance in service | A fleet-wide view from the `time_provider.*` metrics and alerts |
+| Time provider quota | One call per clock action, shared by all instances and companies | Grows with clock actions, not with instances; ipgeolocation.io's free plan is 1,000 requests per day | Paid plans and a quota alert; a circuit breaker would be per instance |
+| Migrations | A bundle run before start (the demo's `init` container); never at API startup outside Development | Must run once per release before new instances start, while old ones may still run | Backward-compatible (expand, then contract) migrations for releases without downtime. Data-moving migrations such as 8.2's need a maintenance window today |
+| Database | One SQL Server; connection pool per instance (default 100) | The single shared component: connections grow with instances; session revalidation reads the database once a minute per active session | Size the server and the pools together; managed SQL with high availability; a read replica for reports if they grow |
+| Overlap check for corrections (section 5c) | A check, not a lock | Same race as on one instance (section 8) | Unchanged |
+| Static web app | Served by every instance | Works | Optional CDN |
+
+**Not measured:** capacity per instance and the number of instances for a given load. The load test (section 5b) ran on one laptop with stubbed providers.
+

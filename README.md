@@ -193,7 +193,7 @@ Results are written to `tests/load/results` (not committed). The latest report: 
 GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on every push and pull request to `main`: the backend build and all tests (SQL Server through Testcontainers on the runner's Docker), and the web UI's `npm ci`, tests, type check and build. The load test runs only locally.
 
 ## Documentation
-- [DECISIONS.md](DECISIONS.md): design decisions, alternatives, edge cases, what we chose not to do, known limitations, and the production chapter (section 9: what is in the code and what is still missing).
+- [DECISIONS.md](DECISIONS.md): design decisions, alternatives, edge cases, what we chose not to do, known limitations, the production chapter (section 9: what is in the code and what is still missing; 9a: running more than one instance).
 - [CLAUDE.md](CLAUDE.md) and [.claude/](.claude/): Claude Code instructions and permissions.
 - [docs/ai-workflow/](docs/ai-workflow/): the user's prompts, plans, feedback and corrections to Claude, phase by phase.
 - [docs/load-test/report.md](docs/load-test/report.md): load test environment, workload and results.

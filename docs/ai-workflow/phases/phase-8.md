@@ -148,6 +148,17 @@ Working rules from the user: one item at a time; inspect before proposing; prese
 
 **UI check:** the Vite dev server with a temporary proxy to the running Docker demo API (the built-in browser accepts `http://localhost:5173`, not the self-signed HTTPS certificate); the config file was deleted afterwards. Screenshots at 1280x800: login, Clock (before and after clocking in, with the demo strip), the report, the correction dialog; and the report at 375 px (tabs scroll sideways, filters stack). The demo API still ran the 8.4 image, so the overlap rule was checked by the tests, not in that run.
 
+## 8.6 Production and horizontal scaling limitations (documentation only)
+**User request:** concise, practical documentation of the horizontal scaling limitations and production requirements, based on the existing implementation; no features or architectural changes.
+
+**Investigation (Claude):** what lives outside SQL Server: the Data Protection key ring (no `AddDataProtection` configuration, so the default per-machine store; a volume in the Docker demo), the login rate limiter (in memory), the provider status behind `/health/ready` (a singleton), and no forwarded-headers setup. Everything that decides correctness (open shift, request IDs, row versions, tenant isolation, lockout, security stamps) is in the database.
+
+**Written:** DECISIONS 9a (new): what already works across instances, a table per component (today, with several instances, needed), and what is not measured; section 9's instance bullet points to it. README and the delivery checklist name section 9a.
+
+**User correction:** cookie authentication does not work reliably across instances without shared Data Protection keys; the first draft listed sessions under "already works across instances". Sections 3, 9 and 9a now say so consistently.
+
+No code, test or configuration change.
+
 ## Corrections during 8.2 to 8.5
 | What went wrong | Caught by | Fix |
 |---|---|---|
