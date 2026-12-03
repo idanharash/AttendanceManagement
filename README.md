@@ -30,7 +30,13 @@ A multi-tenant clock-in / clock-out system. Companies manage their own employees
 
 > Status: complete (Phases 0–8), verified end to end in Phase 8.8. Built and verified phase by phase with Claude Code; see [docs/ai-workflow](docs/ai-workflow/). The system is not production-ready: [DECISIONS.md](DECISIONS.md) section 9 lists what is in the code and what is still missing before paying customers.
 
-**Contents:** [Docker quick start](#quick-start-with-docker-no-other-tools-needed) · [Development setup](#development-setup-from-a-fresh-clone) · [Demo accounts](#demo-accounts-development-and-the-docker-demo-only) · [Web UI development](#web-ui-development) · [API](#api) · [Health, logs and metrics](#health-logs-and-metrics) · [Database migrations](#database-migrations) · [Tests](#tests) · [Documentation](#documentation)
+**Contents:** [Docker quick start](#quick-start-with-docker-no-other-tools-needed) · [Production readiness](#production-readiness--future-enhancements) · [Development setup](#development-setup-from-a-fresh-clone) · [Demo accounts](#demo-accounts-development-and-the-docker-demo-only) · [Web UI development](#web-ui-development) · [API](#api) · [Health, logs and metrics](#health-logs-and-metrics) · [Database migrations](#database-migrations) · [Tests](#tests) · [Documentation](#documentation)
+
+## Production readiness & future enhancements
+The system is **not production-ready**. What is already in the code, what is missing, and what comes next:
+- **Production limitations:** [DECISIONS.md section 9, Production readiness](DECISIONS.md#9-production-readiness)
+- **Horizontal scaling and load balancing:** [DECISIONS.md section 9a, Running more than one instance](DECISIONS.md#9a-running-more-than-one-instance-phase-86)
+- **Future enhancements** (break management, password reset, tenant onboarding): [DECISIONS.md section 10](DECISIONS.md#10-future-enhancements-phase-87-not-implemented)
 
 ## Prerequisites
 | Tool | Version | Used for |
