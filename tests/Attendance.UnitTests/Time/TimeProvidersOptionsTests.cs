@@ -5,7 +5,7 @@ namespace Attendance.UnitTests.Time;
 
 public sealed class TimeProvidersOptionsTests
 {
-    private static readonly TimeProvidersOptionsValidator Validator = new(allowLoopbackHttp: false);
+    private static readonly TimeProvidersOptionsValidator Validator = new(allowLoopbackHttp: false, isDemoEnvironment: false);
 
     [Fact]
     public void Both_providers_configured_is_valid() =>
@@ -67,8 +67,34 @@ public sealed class TimeProvidersOptionsTests
         var options = Options();
         options.IpGeolocation.BaseUrl = new Uri(url);
 
-        var result = new TimeProvidersOptionsValidator(allowLoopbackHttp: !production).Validate(null, options);
+        var result = new TimeProvidersOptionsValidator(allowLoopbackHttp: !production, isDemoEnvironment: false).Validate(null, options);
 
         Assert.Equal(valid, result.Succeeded);
+    }
+
+    // Simulated time (reviewer demo): only in the Demo environment, and then no provider needs a key.
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void Demo_mode_is_accepted_only_in_the_demo_environment(bool demoEnvironment, bool valid)
+    {
+        var options = Options();
+        options.Mode = TimeProviderModes.Demo;
+        options.IpGeolocation.ApiKey = options.TimeZoneDb.ApiKey = "";
+
+        var result = new TimeProvidersOptionsValidator(allowLoopbackHttp: false, isDemoEnvironment: demoEnvironment).Validate(null, options);
+
+        Assert.Equal(valid, result.Succeeded);
+        if (!valid)
+            Assert.Contains("TimeProviders:Mode Demo (simulated time) is allowed only in the Demo environment.", result.FailureMessage);
+    }
+
+    [Fact]
+    public void An_unknown_mode_is_rejected()
+    {
+        var options = Options();
+        options.Mode = "Simulated";
+
+        Assert.Contains("TimeProviders:Mode must be External or Demo.", Validator.Validate(null, options).FailureMessage);
     }
 }

@@ -49,7 +49,11 @@ public static class DependencyInjection
             .Bind(configuration.GetSection(TimeProvidersOptions.Section))
             .ValidateOnStart();
         services.AddSingleton<IValidateOptions<TimeProvidersOptions>>(sp =>
-            new TimeProvidersOptionsValidator(allowLoopbackHttp: !sp.GetRequiredService<IHostEnvironment>().IsProduction()));
+        {
+            var environment = sp.GetRequiredService<IHostEnvironment>();
+            return new TimeProvidersOptionsValidator(
+                allowLoopbackHttp: !environment.IsProduction(), isDemoEnvironment: environment.IsEnvironment(AppEnvironments.Demo));
+        });
 
         services.AddMetrics();
         services.TryAddSingleton(TimeProvider.System); // health-check bookkeeping only, never attendance timestamps
@@ -57,7 +61,12 @@ public static class DependencyInjection
         services.AddSingleton<TimeProviderStatus>();
         AddProviderAdapter<IpGeolocationAdapter>(services, o => o.IpGeolocation);
         AddProviderAdapter<TimeZoneDbAdapter>(services, o => o.TimeZoneDb);
-        services.AddScoped<IExternalTimeProvider, FallbackTimeProvider>();
+        // Demo mode: simulated time instead of the providers. Outside the Demo environment the options validation
+        // above stops the application at startup, so this registration is never used there.
+        if (configuration.GetSection(TimeProvidersOptions.Section).Get<TimeProvidersOptions>()?.IsDemo == true)
+            services.AddSingleton<IExternalTimeProvider, DemoClockTimeProvider>();
+        else
+            services.AddScoped<IExternalTimeProvider, FallbackTimeProvider>();
     }
 
     private static void AddProviderAdapter<TAdapter>(IServiceCollection services, Func<TimeProvidersOptions, TimeProviderApiOptions> api)

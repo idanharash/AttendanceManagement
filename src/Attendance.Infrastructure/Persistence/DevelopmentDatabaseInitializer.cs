@@ -41,14 +41,32 @@ public static class DevelopmentDatabaseInitializer
         var db = provider.GetRequiredService<AttendanceDbContext>();
         var logger = provider.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(DevelopmentDatabaseInitializer));
 
-        var demoPassword = provider.GetRequiredService<IConfiguration>()[DemoPasswordSetting];
-        if (string.IsNullOrWhiteSpace(demoPassword))
-            throw new InvalidOperationException($"{DemoPasswordSetting} is required in Development.");
+        var demoPassword = DemoPassword(provider);
 
         await db.Database.MigrateAsync(cancellationToken);
         await SeedTenantsAsync(db, logger, cancellationToken);
         await SeedUsersAsync(provider.GetRequiredService<UserManager<AppUser>>(), demoPassword, logger);
     }
+
+    /// <summary>
+    /// The Demo environment (docker-compose.demo.yml): the demo companies and accounts only. Migrations are applied
+    /// before the API starts, by the migration bundle, as in production.
+    /// </summary>
+    public static async Task SeedDemoDataAsync(IServiceProvider services, CancellationToken cancellationToken = default)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var provider = scope.ServiceProvider;
+        var logger = provider.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(DevelopmentDatabaseInitializer));
+        var demoPassword = DemoPassword(provider);
+
+        await SeedTenantsAsync(provider.GetRequiredService<AttendanceDbContext>(), logger, cancellationToken);
+        await SeedUsersAsync(provider.GetRequiredService<UserManager<AppUser>>(), demoPassword, logger);
+    }
+
+    private static string DemoPassword(IServiceProvider provider) =>
+        provider.GetRequiredService<IConfiguration>()[DemoPasswordSetting] is { } password && !string.IsNullOrWhiteSpace(password)
+            ? password
+            : throw new InvalidOperationException($"{DemoPasswordSetting} is required to seed the demo accounts.");
 
     private static async Task SeedTenantsAsync(AttendanceDbContext db, ILogger logger, CancellationToken cancellationToken)
     {

@@ -43,6 +43,11 @@ if (app.Environment.IsDevelopment())
     // Development only. Other environments apply migrations with a script or bundle (see README).
     await DevelopmentDatabaseInitializer.InitializeAsync(app.Services);
 }
+else if (app.Environment.IsEnvironment(AppEnvironments.Demo))
+{
+    // The reviewer demo (docker-compose.demo.yml) only; Production never seeds. Migrations ran before startup.
+    await DevelopmentDatabaseInitializer.SeedDemoDataAsync(app.Services);
+}
 
 // Unhandled exceptions become a 500 problem response; details are not exposed outside Development.
 app.UseExceptionHandler();

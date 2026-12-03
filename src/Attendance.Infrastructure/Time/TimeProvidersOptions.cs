@@ -10,6 +10,14 @@ public sealed class TimeProvidersOptions
 {
     public const string Section = "TimeProviders";
 
+    /// <summary>
+    /// <see cref="TimeProviderModes.External"/> (default): the external providers. <see cref="TimeProviderModes.Demo"/>:
+    /// a simulated clock (<see cref="DemoClockTimeProvider"/>), accepted only in the Demo environment.
+    /// </summary>
+    public string Mode { get; set; } = TimeProviderModes.External;
+
+    public bool IsDemo => string.Equals(Mode, TimeProviderModes.Demo, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>The provider asked first.</summary>
     public string Primary { get; set; } = string.Empty;
 
@@ -43,6 +51,12 @@ public sealed class TimeProviderApiOptions
     public string ApiKey { get; set; } = string.Empty;
 }
 
+public static class TimeProviderModes
+{
+    public const string External = "External";
+    public const string Demo = "Demo";
+}
+
 public static class TimeProviderNames
 {
     public const string IpGeolocation = "IpGeolocation";
@@ -54,9 +68,10 @@ public static class TimeProviderNames
 /// nothing. Messages name the setting, never its value.
 /// <paramref name="allowLoopbackHttp"/> (every environment except Production) also accepts <c>http://</c> for a
 /// loopback host, so a local stub (WireMock in the load test) can stand in for a provider. Production always
-/// requires HTTPS.
+/// requires HTTPS. The demo mode is refused outside the Demo environment (<paramref name="isDemoEnvironment"/>);
+/// in demo mode no provider is called, so none needs a key.
 /// </summary>
-internal sealed class TimeProvidersOptionsValidator(bool allowLoopbackHttp) : IValidateOptions<TimeProvidersOptions>
+internal sealed class TimeProvidersOptionsValidator(bool allowLoopbackHttp, bool isDemoEnvironment) : IValidateOptions<TimeProvidersOptions>
 {
     private const string Prefix = TimeProvidersOptions.Section + ":";
     private static readonly TimeSpan MaxAttemptTimeout = TimeSpan.FromSeconds(30);
@@ -65,6 +80,13 @@ internal sealed class TimeProvidersOptionsValidator(bool allowLoopbackHttp) : IV
     public ValidateOptionsResult Validate(string? name, TimeProvidersOptions options)
     {
         var failures = new List<string>();
+
+        if (options.IsDemo)
+            return isDemoEnvironment
+                ? ValidateOptionsResult.Success
+                : ValidateOptionsResult.Fail($"{Prefix}Mode {TimeProviderModes.Demo} (simulated time) is allowed only in the {AppEnvironments.Demo} environment.");
+        if (!string.Equals(options.Mode, TimeProviderModes.External, StringComparison.OrdinalIgnoreCase))
+            failures.Add($"{Prefix}Mode must be {TimeProviderModes.External} or {TimeProviderModes.Demo}.");
 
         if (options.AttemptTimeout <= TimeSpan.Zero || options.AttemptTimeout > MaxAttemptTimeout)
             failures.Add($"{Prefix}AttemptTimeout must be greater than zero and at most {MaxAttemptTimeout:c}.");

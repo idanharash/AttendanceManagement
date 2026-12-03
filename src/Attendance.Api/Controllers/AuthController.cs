@@ -2,16 +2,19 @@ using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 using Attendance.Api.Auth;
 using Attendance.Infrastructure.Identity;
+using Attendance.Infrastructure.Time;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Options;
 
 namespace Attendance.Api.Controllers;
 
 [Route("api/auth")]
-public sealed class AuthController(SignInManager<AppUser> signInManager, IAntiforgery antiforgery) : ApiControllerBase
+public sealed class AuthController(SignInManager<AppUser> signInManager, IAntiforgery antiforgery, IOptions<TimeProvidersOptions> timeProviders)
+    : ApiControllerBase
 {
     /// <summary>
     /// Issues the CSRF token in a readable cookie. Call it before the first state-changing request, and again
@@ -63,7 +66,7 @@ public sealed class AuthController(SignInManager<AppUser> signInManager, IAntifo
         return NoContent();
     }
 
-    /// <summary>The signed-in user, read from the session's claims.</summary>
+    /// <summary>The signed-in user, read from the session's claims, and whether time is simulated (demo mode).</summary>
     [HttpGet("me")]
     [ProducesResponseType<MeResponse>(StatusCodes.Status200OK)]
     public ActionResult<MeResponse> Me() => new MeResponse(
@@ -73,9 +76,11 @@ public sealed class AuthController(SignInManager<AppUser> signInManager, IAntifo
         User.FindFirstValue(TenantClaimTypes.FullName) ?? string.Empty,
         User.FindFirstValue(ClaimTypes.Role) ?? string.Empty,
         User.FindFirstValue(TenantClaimTypes.TenantName) ?? string.Empty,
-        User.FindFirstValue(TenantClaimTypes.TimeZoneId) ?? string.Empty);
+        User.FindFirstValue(TenantClaimTypes.TimeZoneId) ?? string.Empty,
+        timeProviders.Value.IsDemo);
 }
 
 public sealed record LoginRequest([Required, MaxLength(256)] string Email, [Required, MaxLength(256)] string Password);
 
-public sealed record MeResponse(Guid Id, Guid TenantId, string Email, string FullName, string Role, string TenantName, string TimeZoneId);
+public sealed record MeResponse(
+    Guid Id, Guid TenantId, string Email, string FullName, string Role, string TenantName, string TimeZoneId, bool SimulatedTime);
