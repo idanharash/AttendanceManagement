@@ -70,6 +70,50 @@ public sealed class AttendanceReportTests(SqlServerFixture db) : IAsyncDisposabl
         Assert.Equal(Utc(2026, 3, 28, 23, 30), shift.ClockInUtc);
     }
 
+    // ---------- Month, leap-year and year edges ----------
+
+    // One shift per row (local clock-in, duration); a range that must include it and one that must not.
+    public static TheoryData<string, string, int, string, string, string, string> DateEdges => new()
+    {
+        // The 31st, at the last minute and the first minute of the day.
+        { "Europe/Zurich", "2026-01-31T23:59", 0, "2026-01-31", "2026-01-31", "2026-02-01", "2026-02-01" },
+        { "America/New_York", "2026-12-31T00:00", 0, "2026-12-01", "2026-12-31", "2026-12-30", "2026-12-30" },
+        // Months ending on the 30th, the 28th (2026) and the 29th (leap year 2028).
+        { "Europe/Zurich", "2026-04-30T23:59", 0, "2026-04-01", "2026-04-30", "2026-05-01", "2026-05-31" },
+        { "Europe/Zurich", "2026-02-28T23:59", 0, "2026-02-01", "2026-02-28", "2026-03-01", "2026-03-01" },
+        { "Europe/Zurich", "2028-02-29T23:59", 0, "2028-02-29", "2028-02-29", "2028-03-01", "2028-03-01" },
+        { "America/New_York", "2028-02-29T00:00", 0, "2028-02-01", "2028-02-29", "2028-02-28", "2028-02-28" },
+        // Ranges crossing a month and a year boundary.
+        { "Europe/Zurich", "2026-01-31T12:00", 0, "2026-01-31", "2026-02-01", "2026-02-01", "2026-02-28" },
+        { "Europe/Zurich", "2026-12-31T23:59", 0, "2026-12-31", "2027-01-01", "2027-01-01", "2027-01-31" },
+        { "America/New_York", "2027-01-01T00:00", 0, "2026-12-31", "2027-01-01", "2026-12-01", "2026-12-31" },
+        // Overnight shifts belong to the local date they started on, also across a month and a year end.
+        { "Europe/Zurich", "2026-01-31T22:00", 8, "2026-01-31", "2026-01-31", "2026-02-01", "2026-02-01" },
+        { "America/New_York", "2026-12-31T22:00", 8, "2026-12-01", "2026-12-31", "2027-01-01", "2027-01-31" },
+    };
+
+    [Theory]
+    [MemberData(nameof(DateEdges))]
+    public async Task A_shift_is_listed_by_its_local_clock_in_date_at_month_and_year_edges(
+        string zone, string localClockIn, int hours, string inFrom, string inTo, string outFrom, string outTo)
+    {
+        var tenant = await _app.CreateTenantAsync(zone);
+        using var client = await SignedInAsync(tenant.Employee);
+        using var admin = await SignedInAsync(tenant.Admin);
+        var clockInUtc = TimeZoneInfo.ConvertTimeToUtc(DateTime.Parse(localClockIn), LocalTime.FindZone(zone));
+        _app.Time.Enqueue(clockInUtc, clockInUtc.AddHours(hours).AddSeconds(30));
+        (await client.ClockInAsync(Guid.NewGuid())).Dispose();
+        (await client.ClockOutAsync(Guid.NewGuid())).Dispose();
+
+        var mine = Assert.Single(await client.GetJsonAsync<List<ShiftView>>($"/api/attendance/shifts?from={inFrom}&to={inTo}"));
+        var reported = Assert.Single((await admin.GetJsonAsync<AttendanceReport>($"/api/reports/attendance?from={inFrom}&to={inTo}")).Shifts);
+        Assert.Equal(clockInUtc, mine.ClockInUtc);
+        Assert.Equal(clockInUtc, reported.Shift.ClockInUtc);
+
+        Assert.Empty(await client.GetJsonAsync<List<ShiftView>>($"/api/attendance/shifts?from={outFrom}&to={outTo}"));
+        Assert.Empty((await admin.GetJsonAsync<AttendanceReport>($"/api/reports/attendance?from={outFrom}&to={outTo}")).Shifts);
+    }
+
     // ---------- Report ----------
 
     [Fact]
