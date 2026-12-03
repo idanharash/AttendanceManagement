@@ -14,6 +14,18 @@ public interface IShiftRepository
     /// <summary>The employee's open shift, tracked for update.</summary>
     Task<Shift?> GetOpenShiftAsync(Guid employeeId, CancellationToken cancellationToken);
 
+    /// <summary>A shift of the current tenant by ID, tracked for update.</summary>
+    Task<Shift?> GetShiftAsync(Guid shiftId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The row version of a loaded or saved shift (opaque bytes). A save fails with
+    /// <see cref="SaveOutcome.ConcurrencyConflict"/> if the row has changed since this version was read.
+    /// </summary>
+    byte[] RowVersionOf(Shift shift);
+
+    /// <summary>The corrections of a shift with the administrator's name, newest first.</summary>
+    Task<IReadOnlyList<ShiftCorrectionRow>> GetCorrectionsAsync(Guid shiftId, CancellationToken cancellationToken);
+
     void Add(Shift shift);
 
     /// <summary>
@@ -26,7 +38,10 @@ public interface IShiftRepository
     /// <summary>The employee's shifts that started in [fromUtc, toUtc), oldest first.</summary>
     Task<IReadOnlyList<Shift>> GetEmployeeShiftsAsync(Guid employeeId, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken);
 
-    /// <summary>All shifts of the tenant (or of one employee) that started in [fromUtc, toUtc), with the employee's name.</summary>
+    /// <summary>
+    /// All shifts of the tenant (or of one employee) that started in [fromUtc, toUtc), with the employee's name and
+    /// the shift's row version (for an administrator correction).
+    /// </summary>
     Task<IReadOnlyList<TenantShift>> GetTenantShiftsAsync(DateTime fromUtc, DateTime toUtc, Guid? employeeId, CancellationToken cancellationToken);
 }
 
@@ -49,4 +64,6 @@ public enum SaveOutcome
 
 public sealed record ShiftRequestMatch(Shift Shift, ShiftOperation Operation);
 
-public sealed record TenantShift(Shift Shift, string EmployeeName, string EmployeeEmail);
+public sealed record TenantShift(Shift Shift, string EmployeeName, string EmployeeEmail, byte[] RowVersion);
+
+public sealed record ShiftCorrectionRow(ShiftCorrection Correction, string CorrectedByName);

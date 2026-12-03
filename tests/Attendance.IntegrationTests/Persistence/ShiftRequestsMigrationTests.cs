@@ -12,11 +12,13 @@ namespace Attendance.IntegrationTests.Persistence;
 /// <summary>
 /// The AddShiftRequests migration on a database of its own: request IDs move from the two Shifts columns into
 /// ShiftRequests without losing or changing anything; conflicting data stops it; the rollback restores the columns
-/// unless a closed shift has no clock-out request (a later administrator correction).
+/// unless a closed shift has no clock-out request (a later administrator correction). Also the rollback guard of
+/// AddShiftCorrections, which must not delete the audit history.
 /// </summary>
 public sealed class ShiftRequestsMigrationTests(SqlServerFixture db)
 {
     private const string Before = "20261202064436_SeedRoles";
+    private const string AddShiftRequests = "20261203172725_AddShiftRequests";
     private static readonly DateTime ClockIn = new(2026, 12, 1, 7, 0, 0, DateTimeKind.Utc);
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -108,6 +110,25 @@ public sealed class ShiftRequestsMigrationTests(SqlServerFixture db)
         Assert.NotEqual(Before, await LastMigrationAsync());
         Assert.True(await TableExistsAsync("ShiftRequests"));
         Assert.False(await ColumnExistsAsync("ClockInRequestId"));
+    }
+
+    [Fact]
+    public async Task Rolling_back_AddShiftCorrections_stops_while_corrections_exist()
+    {
+        await MigrateAsync(null);
+        await AddTenantAndEmployeesAsync();
+        var shift = Guid.NewGuid();
+        await using (var ctx = Context())
+            await ctx.Database.ExecuteSqlAsync($"""
+                INSERT INTO Shifts (Id, TenantId, EmployeeId, Status, ClockInUtc, ClockInSource) VALUES ({shift}, {_tenant}, {_employee}, N'Incomplete', {ClockIn}, N'TestSource');
+                INSERT INTO ShiftCorrections (Id, TenantId, EmployeeId, ShiftId, CorrectedByUserId, CorrectedAtUtc, Reason, PreviousStatus, PreviousClockInUtc, PreviousClockInSource, ClockInUtc, ClockOutUtc)
+                VALUES ({Guid.NewGuid()}, {_tenant}, {_employee}, {shift}, {_otherEmployee}, {ClockIn.AddDays(1)}, N'Reason', N'Incomplete', {ClockIn}, N'TestSource', {ClockIn}, {ClockIn.AddHours(8)});
+                """, Ct);
+
+        var error = await Assert.ThrowsAsync<SqlException>(() => MigrateAsync(AddShiftRequests));
+
+        Assert.Equal(50004, error.Number);
+        Assert.True(await TableExistsAsync("ShiftCorrections"));
     }
 
     private sealed record RequestColumns(Guid ClockInRequestId, Guid? ClockOutRequestId);

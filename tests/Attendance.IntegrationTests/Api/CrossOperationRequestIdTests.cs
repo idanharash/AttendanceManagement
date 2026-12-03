@@ -97,6 +97,10 @@ public sealed class CrossOperationRequestIdTests(SqlServerFixture db)
             missOnce.Take(requestId) ? Task.FromResult<ShiftRequestMatch?>(null) : inner.FindByRequestIdAsync(employeeId, requestId, cancellationToken);
 
         public Task<Shift?> GetOpenShiftAsync(Guid employeeId, CancellationToken cancellationToken) => inner.GetOpenShiftAsync(employeeId, cancellationToken);
+        public Task<Shift?> GetShiftAsync(Guid shiftId, CancellationToken cancellationToken) => inner.GetShiftAsync(shiftId, cancellationToken);
+        public byte[] RowVersionOf(Shift shift) => inner.RowVersionOf(shift);
+        public Task<IReadOnlyList<ShiftCorrectionRow>> GetCorrectionsAsync(Guid shiftId, CancellationToken cancellationToken) =>
+            inner.GetCorrectionsAsync(shiftId, cancellationToken);
         public void Add(Shift shift) => inner.Add(shift);
         public Task<SaveOutcome> SaveAsync(CancellationToken cancellationToken) => inner.SaveAsync(cancellationToken);
         public Task<IReadOnlyList<Shift>> GetEmployeeShiftsAsync(Guid employeeId, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken) =>

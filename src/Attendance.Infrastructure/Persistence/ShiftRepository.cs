@@ -25,6 +25,24 @@ internal sealed class ShiftRepository(AttendanceDbContext db) : IShiftRepository
     public async Task<Shift?> GetOpenShiftAsync(Guid employeeId, CancellationToken cancellationToken) =>
         await db.Shifts.SingleOrDefaultAsync(s => s.EmployeeId == employeeId && s.Status == ShiftStatus.Open, cancellationToken);
 
+    public async Task<Shift?> GetShiftAsync(Guid shiftId, CancellationToken cancellationToken) =>
+        await db.Shifts.SingleOrDefaultAsync(s => s.Id == shiftId, cancellationToken);
+
+    // The current value: as read when the shift was loaded, and the new value after a save. EF uses the value read
+    // as the original value in the UPDATE's WHERE clause.
+    public byte[] RowVersionOf(Shift shift) =>
+        db.Entry(shift).Property<byte[]>(AttendanceDbContext.RowVersionProperty).CurrentValue
+        ?? throw new InvalidOperationException("The shift has no row version; it was not loaded or saved.");
+
+    public async Task<IReadOnlyList<ShiftCorrectionRow>> GetCorrectionsAsync(Guid shiftId, CancellationToken cancellationToken) =>
+        // Users have no global filter; the join on (TenantId, Id) keeps it inside the correction's (filtered) tenant.
+        await db.ShiftCorrections.AsNoTracking()
+            .Where(c => c.ShiftId == shiftId)
+            .OrderByDescending(c => c.CorrectedAtUtc)
+            .Join(db.Users, c => new { c.TenantId, Id = c.CorrectedByUserId }, u => new { u.TenantId, u.Id },
+                (c, u) => new ShiftCorrectionRow(c, u.FullName))
+            .ToListAsync(cancellationToken);
+
     public void Add(Shift shift) => db.Shifts.Add(shift);
 
     public async Task<SaveOutcome> SaveAsync(CancellationToken cancellationToken)
@@ -63,9 +81,9 @@ internal sealed class ShiftRepository(AttendanceDbContext db) : IShiftRepository
         // Users have no global filter; the join on (TenantId, Id) keeps it inside the shift's (filtered) tenant.
         return await shifts
             .Join(db.Users, s => new { s.TenantId, Id = s.EmployeeId }, u => new { u.TenantId, u.Id },
-                (s, u) => new { Shift = s, u.FullName, Email = u.Email! })
+                (s, u) => new { Shift = s, u.FullName, Email = u.Email!, RowVersion = EF.Property<byte[]>(s, AttendanceDbContext.RowVersionProperty) })
             .OrderBy(x => x.FullName).ThenBy(x => x.Email).ThenBy(x => x.Shift.ClockInUtc)
-            .Select(x => new TenantShift(x.Shift, x.FullName, x.Email))
+            .Select(x => new TenantShift(x.Shift, x.FullName, x.Email, x.RowVersion))
             .ToListAsync(cancellationToken);
     }
 

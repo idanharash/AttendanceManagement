@@ -53,4 +53,21 @@ public sealed class LocalTimeTests
         shift.ClockOut(Guid.NewGuid(), new TimeReading(Utc(2026, 10, 25, 5), "p"));
         Assert.Equal(TimeSpan.FromHours(9), ShiftView.From(shift, Zurich).Duration);
     }
+
+    // A local wall time entered by an administrator: converted only when it exists exactly once.
+    [Theory]
+    [InlineData("Europe/Zurich", "2026-03-29T01:59", "2026-03-29T00:59")]
+    [InlineData("Europe/Zurich", "2026-03-29T03:00", "2026-03-29T01:00")]
+    [InlineData("Europe/Zurich", "2026-10-25T01:59", "2026-10-24T23:59")]
+    [InlineData("Europe/Zurich", "2026-10-25T03:00", "2026-10-25T02:00")]
+    [InlineData("America/New_York", "2026-03-08T03:00", "2026-03-08T07:00")]
+    [InlineData("America/New_York", "2026-11-01T02:00", "2026-11-01T07:00")]
+    [InlineData("Europe/Zurich", "2026-03-29T02:30", null)] // skipped (02:00 -> 03:00)
+    [InlineData("Europe/Zurich", "2026-10-25T02:30", null)] // repeated (03:00 -> 02:00)
+    [InlineData("America/New_York", "2026-03-08T02:30", null)]
+    [InlineData("America/New_York", "2026-11-01T01:30", null)]
+    public void A_local_wall_time_is_converted_only_when_it_is_unambiguous(string zone, string local, string? utc) =>
+        Assert.Equal(
+            utc is null ? null : DateTime.SpecifyKind(DateTime.Parse(utc, System.Globalization.CultureInfo.InvariantCulture), DateTimeKind.Utc),
+            LocalTime.ToUtcIfUnambiguous(DateTime.Parse(local, System.Globalization.CultureInfo.InvariantCulture), LocalTime.FindZone(zone)));
 }

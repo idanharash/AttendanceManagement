@@ -156,6 +156,33 @@ public sealed class TenantIsolationTests(SqlServerFixture db)
         await AssertUnchangedAsync(tenantA, shiftA.Id);
     }
 
+    [Fact]
+    public async Task Another_tenant_can_neither_correct_a_shift_nor_see_its_corrections()
+    {
+        var (tenantA, employeeA) = await db.CreateTenantWithEmployeeAsync();
+        var (tenantB, userB) = await db.CreateTenantWithEmployeeAsync();
+        var shift = await db.AddOpenShiftAsync(tenantA, employeeA);
+        await using (var asA = db.CreateContext(tenantA))
+        {
+            var stored = await asA.Shifts.SingleAsync(s => s.Id == shift.Id, Ct);
+            stored.MarkIncomplete();
+            stored.Correct(employeeA, DefaultClockIn.AddDays(1), "Own tenant", DefaultClockIn, DefaultClockIn.AddHours(8));
+            await asA.SaveChangesAsync(Ct);
+        }
+        await using (var detachedSource = db.CreateContext(tenantA))
+            shift = await detachedSource.Shifts.AsNoTracking().SingleAsync(s => s.Id == shift.Id, Ct);
+
+        await using var asB = db.CreateContext(tenantB);
+        Assert.False(await asB.ShiftCorrections.AnyAsync(c => c.ShiftId == shift.Id, Ct));
+        asB.Attach(shift);
+        shift.Correct(userB, DefaultClockIn.AddDays(1), "Other tenant", DefaultClockIn, DefaultClockIn.AddHours(9));
+        await Assert.ThrowsAsync<TenantIsolationException>(() => asB.SaveChangesAsync(Ct));
+
+        await using var owner = db.CreateContext(tenantA);
+        Assert.Equal(DefaultClockIn.AddHours(8), (await owner.Shifts.SingleAsync(s => s.Id == shift.Id, Ct)).ClockOutUtc);
+        Assert.Equal(1, await owner.ShiftCorrections.CountAsync(c => c.ShiftId == shift.Id, Ct));
+    }
+
     private static void Apply(DbContext context, Shift shift, DetachedWrite write)
     {
         switch (write)

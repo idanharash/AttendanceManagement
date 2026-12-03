@@ -43,7 +43,7 @@ public sealed class AttendanceQueries(IShiftRepository shifts, IEmployeeReposito
         var rows = await shifts.GetTenantShiftsAsync(fromUtc, toUtc, employeeId, cancellationToken);
 
         var reportShifts = rows
-            .Select(r => new ReportShift(r.Shift.EmployeeId, r.EmployeeName, r.EmployeeEmail, ShiftView.From(r.Shift, zone)))
+            .Select(r => new ReportShift(r.Shift.EmployeeId, r.EmployeeName, r.EmployeeEmail, ShiftView.From(r.Shift, zone), r.RowVersion))
             .ToList();
 
         // Only closed shifts count towards worked time; open and incomplete shifts are listed but have no duration.
@@ -103,4 +103,5 @@ public sealed record EmployeeTotal(
     int IncompleteShifts,
     TimeSpan WorkedTime);
 
-public sealed record ReportShift(Guid EmployeeId, string EmployeeName, string EmployeeEmail, ShiftView Shift);
+/// <summary>A shift in the company report. <see cref="RowVersion"/> (base64 in JSON) is sent back with a correction.</summary>
+public sealed record ReportShift(Guid EmployeeId, string EmployeeName, string EmployeeEmail, ShiftView Shift, byte[] RowVersion);

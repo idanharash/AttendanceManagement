@@ -12,6 +12,7 @@ public static class DependencyInjection
         services.AddScoped<AttendanceService>();
         services.AddSingleton<AttendanceMetrics>();
         services.AddScoped<AttendanceQueries>();
+        services.AddScoped<ShiftCorrectionService>();
         return services;
     }
 }

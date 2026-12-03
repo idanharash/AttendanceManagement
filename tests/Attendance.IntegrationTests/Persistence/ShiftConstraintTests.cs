@@ -147,6 +147,41 @@ public sealed class ShiftConstraintTests(SqlServerFixture db)
         Assert.Contains(objectName, sql.Message);
     }
 
+    public static TheoryData<string, int, string> InvalidCorrectionRows => new()
+    {
+        // what is wrong with the correction row, expected error and object
+        { "other employee", ConstraintViolation, "FK_ShiftCorrections_Shifts_TenantId_EmployeeId_ShiftId" },
+        { "admin of another tenant", ConstraintViolation, "FK_ShiftCorrections_AspNetUsers_TenantId_CorrectedByUserId" },
+        { "previous status Open", ConstraintViolation, "CK_ShiftCorrections_PreviousStatus" },
+        { "clock-out before clock-in", ConstraintViolation, "CK_ShiftCorrections_ClockOutNotBeforeClockIn" },
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidCorrectionRows))]
+    public async Task Correction_rows_must_match_their_shift_and_tenant(string invalid, int number, string objectName)
+    {
+        var tenant = Guid.NewGuid();
+        var employees = await db.AddTenantAndEmployeesAsync(tenant, 2);
+        var shift = await db.AddOpenShiftAsync(tenant, employees[0]);
+        var (_, otherTenantUser) = await db.CreateTenantWithEmployeeAsync();
+        var employee = invalid == "other employee" ? employees[1] : employees[0];
+        var admin = invalid == "admin of another tenant" ? otherTenantUser : employees[1];
+        var previousStatus = invalid == "previous status Open" ? "Open" : "Incomplete";
+        var clockOut = DefaultClockIn.AddHours(invalid == "clock-out before clock-in" ? -1 : 8);
+
+        await using var ctx = db.CreateContext(tenantId: null);
+        var error = await Record.ExceptionAsync(() => ctx.Database.ExecuteSqlAsync($"""
+            INSERT INTO ShiftCorrections (Id, TenantId, EmployeeId, ShiftId, CorrectedByUserId, CorrectedAtUtc, Reason,
+                PreviousStatus, PreviousClockInUtc, PreviousClockInSource, ClockInUtc, ClockOutUtc)
+            VALUES ({Guid.NewGuid()}, {tenant}, {employee}, {shift.Id}, {admin}, {DefaultClockIn.AddDays(1)}, {"Reason"},
+                {previousStatus}, {DefaultClockIn}, {"TestSource"}, {DefaultClockIn}, {clockOut})
+            """, Ct));
+
+        var sql = Assert.IsType<SqlException>(error);
+        Assert.Equal(number, sql.Number);
+        Assert.Contains(objectName, sql.Message);
+    }
+
     // ---------- Check constraints (rows written with raw SQL, bypassing the domain) ----------
 
     public static TheoryData<string, int?, string?> InvalidRows => new()

@@ -23,6 +23,7 @@ public sealed class AttendanceDbContext(DbContextOptions<AttendanceDbContext> op
     public DbSet<Tenant> Tenants => Set<Tenant>();
     public DbSet<Shift> Shifts => Set<Shift>();
     public DbSet<ShiftRequest> ShiftRequests => Set<ShiftRequest>();
+    public DbSet<ShiftCorrection> ShiftCorrections => Set<ShiftCorrection>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -32,6 +33,7 @@ public sealed class AttendanceDbContext(DbContextOptions<AttendanceDbContext> op
         // Fail closed: when CurrentTenantId is null, "TenantId == null" is false for every row.
         builder.Entity<Shift>().HasQueryFilter(s => s.TenantId == CurrentTenantId);
         builder.Entity<ShiftRequest>().HasQueryFilter(r => r.TenantId == CurrentTenantId);
+        builder.Entity<ShiftCorrection>().HasQueryFilter(c => c.TenantId == CurrentTenantId);
     }
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)

@@ -88,6 +88,77 @@ namespace Attendance.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Attendance.Domain.Shifts.ShiftCorrection", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("ClockInUtc")
+                        .HasPrecision(7)
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<DateTime>("ClockOutUtc")
+                        .HasPrecision(7)
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<DateTime>("CorrectedAtUtc")
+                        .HasPrecision(7)
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<Guid>("CorrectedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("PreviousClockInSource")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<DateTime>("PreviousClockInUtc")
+                        .HasPrecision(7)
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<string>("PreviousClockOutSource")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<DateTime?>("PreviousClockOutUtc")
+                        .HasPrecision(7)
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<string>("PreviousStatus")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid>("ShiftId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "CorrectedByUserId");
+
+                    b.HasIndex("TenantId", "EmployeeId", "ShiftId");
+
+                    b.ToTable("ShiftCorrections", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ShiftCorrections_ClockOutNotBeforeClockIn", "[ClockOutUtc] >= [ClockInUtc]");
+
+                            t.HasCheckConstraint("CK_ShiftCorrections_PreviousStatus", "[PreviousStatus] IN (N'Closed', N'Incomplete')");
+                        });
+                });
+
             modelBuilder.Entity("Attendance.Domain.Shifts.ShiftRequest", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -382,6 +453,23 @@ namespace Attendance.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Attendance.Domain.Shifts.ShiftCorrection", b =>
+                {
+                    b.HasOne("Attendance.Infrastructure.Identity.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CorrectedByUserId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Attendance.Domain.Shifts.Shift", null)
+                        .WithMany("_corrections")
+                        .HasForeignKey("TenantId", "EmployeeId", "ShiftId")
+                        .HasPrincipalKey("TenantId", "EmployeeId", "Id")
+                        .OnDelete(DeleteBehavior.ClientNoAction)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Attendance.Domain.Shifts.ShiftRequest", b =>
                 {
                     b.HasOne("Attendance.Domain.Shifts.Shift", null)
@@ -454,6 +542,8 @@ namespace Attendance.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Attendance.Domain.Shifts.Shift", b =>
                 {
+                    b.Navigation("_corrections");
+
                     b.Navigation("_requests");
                 });
 #pragma warning restore 612, 618

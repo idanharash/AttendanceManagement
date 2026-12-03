@@ -89,4 +89,80 @@ public sealed class ShiftTests
         Assert.Throws<DomainException>(() => shift.ClockOut(Guid.NewGuid(), Reading(ClockIn.AddHours(2))));
         Assert.Throws<DomainException>(shift.MarkIncomplete);
     }
+
+    // ---------- Administrator correction ----------
+
+    private static readonly Guid AdminId = Guid.NewGuid();
+    private static readonly DateTime Now = ClockIn.AddDays(2);
+
+    private static Shift ClosedShift()
+    {
+        var shift = OpenShift();
+        shift.ClockOut(Guid.NewGuid(), Reading(ClockIn.AddHours(8)));
+        return shift;
+    }
+
+    private static Shift IncompleteShift()
+    {
+        var shift = OpenShift();
+        shift.MarkIncomplete();
+        return shift;
+    }
+
+    [Fact]
+    public void Correcting_an_incomplete_shift_closes_it_with_both_times_marked_as_corrected_where_changed()
+    {
+        var shift = IncompleteShift();
+
+        shift.Correct(AdminId, Now, "Forgot to clock out", ClockIn, ClockIn.AddHours(9));
+
+        Assert.Equal(ShiftStatus.Closed, shift.Status);
+        Assert.Equal(ClockIn, shift.ClockInUtc);
+        Assert.Equal("TestSource", shift.ClockInSource); // unchanged: keeps its external source
+        Assert.Equal(ClockIn.AddHours(9), shift.ClockOutUtc);
+        Assert.Equal(Shift.CorrectionSource, shift.ClockOutSource);
+    }
+
+    [Fact]
+    public void Correcting_a_closed_shift_marks_only_the_changed_time()
+    {
+        var shift = ClosedShift();
+
+        shift.Correct(AdminId, Now, "Started earlier", ClockIn.AddHours(-1), ClockIn.AddHours(8));
+
+        Assert.Equal((ClockIn.AddHours(-1), Shift.CorrectionSource), (shift.ClockInUtc, shift.ClockInSource));
+        Assert.Equal((ClockIn.AddHours(8), "TestSource"), (shift.ClockOutUtc!.Value, shift.ClockOutSource));
+    }
+
+    public enum InvalidCorrection { OpenShift, NoAdmin, NoReason, LongReason, OutBeforeIn, Future, NotUtc, NoChange }
+
+    [Theory]
+    [InlineData(InvalidCorrection.OpenShift)]
+    [InlineData(InvalidCorrection.NoAdmin)]
+    [InlineData(InvalidCorrection.NoReason)]
+    [InlineData(InvalidCorrection.LongReason)]
+    [InlineData(InvalidCorrection.OutBeforeIn)]
+    [InlineData(InvalidCorrection.Future)]
+    [InlineData(InvalidCorrection.NotUtc)]
+    [InlineData(InvalidCorrection.NoChange)]
+    public void An_invalid_correction_is_rejected_and_changes_nothing(InvalidCorrection invalid)
+    {
+        var shift = invalid == InvalidCorrection.OpenShift ? OpenShift() : ClosedShift();
+        var before = (shift.Status, shift.ClockInUtc, shift.ClockInSource, shift.ClockOutUtc, shift.ClockOutSource);
+        var (admin, reason, clockIn, clockOut) = (AdminId, "Reason", ClockIn.AddHours(-1), ClockIn.AddHours(8));
+        switch (invalid)
+        {
+            case InvalidCorrection.NoAdmin: admin = Guid.Empty; break;
+            case InvalidCorrection.NoReason: reason = " "; break;
+            case InvalidCorrection.LongReason: reason = new string('x', ShiftCorrection.ReasonMaxLength + 1); break;
+            case InvalidCorrection.OutBeforeIn: clockOut = clockIn.AddMinutes(-1); break;
+            case InvalidCorrection.Future: clockOut = Now.AddMinutes(1); break;
+            case InvalidCorrection.NotUtc: clockIn = DateTime.SpecifyKind(clockIn, DateTimeKind.Unspecified); break;
+            case InvalidCorrection.NoChange: (clockIn, clockOut) = (ClockIn, ClockIn.AddHours(8)); break;
+        }
+
+        Assert.Throws<DomainException>(() => shift.Correct(admin, Now, reason, clockIn, clockOut));
+
+        Assert.Equal(before, (shift.Status, shift.ClockInUtc, shift.ClockInSource, shift.ClockOutUtc, shift.ClockOutSource));
+    }
 }
