@@ -51,7 +51,7 @@ For working on the code. Run every command from the repository root in PowerShel
 
 1. **Clone** the repository and open its folder:
    ```powershell
-   git clone <repository-url> AttendanceManagement
+   git clone https://github.com/idanharash/AttendanceManagement.git
    ```
    ```powershell
    cd AttendanceManagement
