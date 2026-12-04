@@ -4,6 +4,8 @@ using Attendance.Infrastructure;
 using Attendance.Infrastructure.Time;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Extensions.Logging;
 
 namespace Attendance.IntegrationTests.Startup;
@@ -80,6 +82,8 @@ public sealed class LiveTimeProviderTests
 
         var services = new ServiceCollection()
             .AddLogging(l => { if (logs is not null) l.AddProvider(logs); })
+            // No host here: register the environment that AddInfrastructure's options validation reads.
+            .AddSingleton<IHostEnvironment>(new HostingEnvironment { EnvironmentName = Environments.Development })
             .AddInfrastructure(configuration);
         await using var root = services.BuildServiceProvider();
         await using var scope = root.CreateAsyncScope();
